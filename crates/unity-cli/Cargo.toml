@@ -15,9 +15,8 @@ anyhow.workspace = true
 clap.workspace = true
 serde_json.workspace = true
 unity-io = { path = "../unity-io" }
+unity-asset = { path = "../unity-asset" }
 unity-model = { path = "../unity-model" }
 unity-yaml = { path = "../unity-yaml" }
 unity-yaml-bridge = { path = "../unity-yaml-bridge" }
-unity-export = { path = "../unity-export" }
-unity-package = { path = "../unity-package" }
 unity-retarget = { path = "../unity-retarget" }

@@ -1,11 +1,11 @@
 //! `unity extract`: write every node of the bundle plus a manifest.
 
+use crate::input::Input;
 use crate::output::{human_size, print_json};
 use anyhow::{bail, Context, Result};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use unity_io::sha256::sha256_hex;
-use unity_io::Bundle;
 
 /// Turn a node path into a relative path that cannot escape the output directory.
 fn safe_relative(node_path: &str) -> PathBuf {
@@ -17,7 +17,8 @@ fn safe_relative(node_path: &str) -> PathBuf {
 
 /// Run `unity extract`.
 pub fn run(path: &Path, out: &Path, json: bool, strict: bool) -> Result<()> {
-    let bundle = Bundle::open(path)?;
+    let input = Input::open(path)?;
+    let bundle = input.bundle()?;
     std::fs::create_dir_all(out).with_context(|| format!("creating {}", out.display()))?;
     let mut entries = Vec::new();
     for node in bundle.nodes() {

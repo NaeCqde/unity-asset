@@ -1,0 +1,143 @@
+//! One Unity object of a text asset: its framing, its original text and its field tree.
+
+use unity_io::Val;
+use unity_yaml::UnityDocument;
+use unity_yaml_bridge::{node_to_val, val_to_node};
+
+/// One `--- !u!<class> &<file id>` document of a text asset.
+///
+/// Three things are kept, because the text form loses type information the field tree needs
+/// (bool vs int, `f32` vs `f64`, byte blobs, `PPtr` structs):
+///
+/// * the original chunk, written back verbatim while the document is untouched;
+/// * the parsed nodes, which back the field tree and the Unity-style spelling;
+/// * the field tree itself, inferred once by [`node_to_val`].
+///
+/// Editing the field tree switches the document to writing that tree
+/// ([`crate::TextDocument::to_document`]).
+#[derive(Clone, Debug)]
+pub struct TextDocument {
+    doc: UnityDocument,
+    source: String,
+    val: Val,
+    pristine: bool,
+}
+
+impl TextDocument {
+    /// Wrap a parsed document together with the chunk of text it came from.
+    pub fn new(doc: UnityDocument, source: impl Into<String>) -> TextDocument {
+        let val = node_to_val(&doc.body);
+        TextDocument {
+            doc,
+            source: source.into(),
+            val,
+            pristine: true,
+        }
+    }
+
+    /// The Unity class id (`!u!<id>`).
+    pub fn class_id(&self) -> i32 {
+        self.doc.class_id
+    }
+
+    /// The file id (`&<id>`, may be negative).
+    pub fn file_id(&self) -> i64 {
+        self.doc.file_id
+    }
+
+    /// The class name (`GameObject`, `Transform`, ...), Unity's `Type:` key.
+    pub fn type_name(&self) -> &str {
+        &self.doc.r#type
+    }
+
+    /// True for a `stripped` prefab-instance placeholder.
+    pub fn stripped(&self) -> bool {
+        self.doc.stripped
+    }
+
+    /// The original text of this document (what Unity wrote, minus the following blank line).
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// The inferred field tree.
+    pub fn val(&self) -> &Val {
+        &self.val
+    }
+
+    /// Mutable access to the field tree; the document is then written from it.
+    pub fn val_mut(&mut self) -> &mut Val {
+        self.pristine = false;
+        &mut self.val
+    }
+
+    /// Replace the field tree (the document is written from it from now on).
+    pub fn set_val(&mut self, val: Val) {
+        self.val = val;
+        self.pristine = false;
+    }
+
+    /// True while the document still writes the text Unity wrote.
+    pub fn is_pristine(&self) -> bool {
+        self.pristine
+    }
+
+    /// The text this document writes.
+    ///
+    /// An untouched document echoes its original chunk, so a file read and written back is
+    /// byte-identical even where the emitter would spell a flow collection differently; an
+    /// edited one is written from its field tree.
+    pub fn to_text(&self) -> String {
+        if self.pristine {
+            return self.source.clone();
+        }
+        write_document(&self.to_document())
+    }
+
+    /// The document as a parsed node tree: Unity's spelling while untouched, the field tree
+    /// after an edit.
+    pub fn to_document(&self) -> UnityDocument {
+        if self.pristine {
+            return self.doc.clone();
+        }
+        self.from_val()
+    }
+
+    /// The document as the field tree spells it (ignoring the parsed nodes).
+    pub fn from_val(&self) -> UnityDocument {
+        let mut doc = UnityDocument::new(
+            self.doc.class_id,
+            self.doc.file_id,
+            self.doc.r#type.clone(),
+            val_to_node(&self.val),
+        );
+        doc.stripped = self.doc.stripped;
+        doc
+    }
+
+    /// True when writing the field tree would reproduce the text Unity wrote.
+    ///
+    /// `false` is the text form losing type information (see [`crate::Loss`]); the file
+    /// still round-trips, because an untouched document echoes its original text.
+    pub fn is_lossless(&self) -> bool {
+        self.source.trim_end_matches('\n') == self.from_val_text().trim_end_matches('\n')
+    }
+
+    /// The text the field tree would write for this document.
+    pub fn from_val_text(&self) -> String {
+        write_document(&self.from_val())
+    }
+}
+
+/// Write one document: its `--- !u!` marker and its fields, without the file header and
+/// ending with exactly one `\n` (the asset joins documents with the blank line Unity writes).
+pub fn write_document(doc: &UnityDocument) -> String {
+    let text = unity_yaml_bridge::write_asset(doc);
+    let text = match text.find("--- ") {
+        Some(start) => &text[start..],
+        None => text.as_str(),
+    };
+    let mut out = text.trim_end_matches('\n').to_owned();
+    out.push('\n');
+    out
+}

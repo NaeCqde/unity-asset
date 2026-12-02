@@ -1,13 +1,13 @@
 //! `unity peek`: the field tree of one object.
 
-use super::all_objects;
 use crate::classes;
+use crate::input::Input;
 use crate::output::print_json;
 use anyhow::{bail, Result};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::path::Path;
 use unity_io::json::{to_json_depth, JsonOpts};
-use unity_io::{Bundle, Val};
+use unity_io::Val;
 
 /// Run `unity peek`.
 pub fn run(
@@ -18,55 +18,96 @@ pub fn run(
     json: bool,
     strict: bool,
 ) -> Result<()> {
-    let bundle = Bundle::open(path)?;
-    let id = classes::resolve(&bundle, class)?;
-    let found = all_objects(&bundle)
-        .find(|(_, o)| o.class_id == id && path_id.is_none_or(|p| p == o.path_id));
-    let Some((file, obj)) = found else {
-        bail!(
-            "no object of class {id}{} in the bundle",
-            match path_id {
-                Some(p) => format!(" with path id {p}"),
-                None => String::new(),
-            }
-        );
-    };
-    let read = file.read_object_checked(obj)?;
-    if strict && read.trailing() > 0 {
-        bail!(
-            "--strict: object {} left {} trailing bytes",
-            obj.path_id,
-            read.trailing()
-        );
-    }
+    let input = Input::open(path)?;
+    let id = classes::resolve(&input, class)?;
     let opts = JsonOpts {
         max_array: 64,
         max_bytes: 64,
         keep_fields: Vec::new(),
         head: 8,
     };
-    if json {
-        return print_json(&json!({
-            "file": file.node_name(),
-            "pathId": obj.path_id,
-            "classId": obj.class_id,
-            "class": file.class_name(obj.class_id),
-            "size": read.size,
-            "consumed": read.consumed,
-            "depth": depth,
-            "fields": to_json_depth(&read.value, &opts, depth),
-        }));
+    match &input {
+        Input::Bundle { bundle, .. } => {
+            let found = super::all_objects(bundle)
+                .find(|(_, o)| o.class_id == id && path_id.is_none_or(|p| p == o.path_id));
+            let Some((file, obj)) = found else {
+                bail!("no object of class {id}{} in the bundle", want(path_id));
+            };
+            let read = file.read_object_checked(obj)?;
+            if strict && read.trailing() > 0 {
+                bail!(
+                    "--strict: object {} left {} trailing bytes",
+                    obj.path_id,
+                    read.trailing()
+                );
+            }
+            if json {
+                return print_json(&json!({
+                    "file": file.node_name(),
+                    "pathId": obj.path_id,
+                    "classId": obj.class_id,
+                    "class": file.class_name(obj.class_id),
+                    "size": read.size,
+                    "consumed": read.consumed,
+                    "depth": depth,
+                    "fields": to_json_depth(&read.value, &opts, depth),
+                }));
+            }
+            println!(
+                "== {} {} path id {} ({} bytes, {} consumed)",
+                file.class_name(obj.class_id),
+                file.node_name(),
+                obj.path_id,
+                read.size,
+                read.consumed
+            );
+            print_val(&read.value, 1, depth + 1);
+        }
+        Input::Text { asset, .. } => {
+            let found = asset
+                .documents()
+                .iter()
+                .find(|d| d.class_id() == id && path_id.is_none_or(|p| p == d.file_id()));
+            let Some(doc) = found else {
+                bail!(
+                    "no document of class {id}{} in {}",
+                    want(path_id),
+                    path.display()
+                );
+            };
+            let file = input.file_name();
+            let size = doc.to_text().len();
+            let fields: Value = to_json_depth(doc.val(), &opts, depth);
+            if json {
+                return print_json(&json!({
+                    "file": file,
+                    "pathId": doc.file_id(),
+                    "classId": doc.class_id(),
+                    "class": doc.type_name(),
+                    "size": size,
+                    "consumed": size,
+                    "depth": depth,
+                    "fields": fields,
+                }));
+            }
+            println!(
+                "== {} {} path id {} ({} bytes of text)",
+                doc.type_name(),
+                file,
+                doc.file_id(),
+                size
+            );
+            print_val(doc.val(), 1, depth + 1);
+        }
     }
-    println!(
-        "== {} {} path id {} ({} bytes, {} consumed)",
-        file.class_name(obj.class_id),
-        file.node_name(),
-        obj.path_id,
-        read.size,
-        read.consumed
-    );
-    print_val(&read.value, 1, depth + 1);
     Ok(())
+}
+
+fn want(path_id: Option<i64>) -> String {
+    match path_id {
+        Some(p) => format!(" with path id {p}"),
+        None => String::new(),
+    }
 }
 
 fn scalar(v: &Val) -> String {

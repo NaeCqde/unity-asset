@@ -7,7 +7,7 @@ use std::path::PathBuf;
 #[command(
     name = "unity",
     version,
-    about = "Inspect, dump and extract Unity asset bundles"
+    about = "Inspect, dump and extract Unity bundles and project text assets"
 )]
 pub struct Cli {
     #[command(subcommand)]
@@ -30,7 +30,7 @@ pub enum Cmd {
     },
     /// List objects: file, path id, class and (when cheaply reachable) name.
     Ls {
-        /// The bundle.
+        /// The bundle or Unity project text asset (decided by extension).
         bundle: PathBuf,
         /// Only this class (id or name, e.g. `28` or `Texture2D`).
         #[arg(long)]
@@ -41,42 +41,6 @@ pub enum Cmd {
         /// Print one JSON document.
         #[arg(long)]
         json: bool,
-    },
-    /// Export the bundle as a `.unitypackage` (prefab, materials, textures, animations, assets).
-    Package {
-        /// The bundle.
-        bundle: PathBuf,
-        /// The `.unitypackage` to write.
-        #[arg(long)]
-        out: PathBuf,
-        /// Also write the project tree (`Assets/...` plus `.meta` files) here.
-        #[arg(long)]
-        assets_dir: Option<PathBuf>,
-        /// JSON map: compiled shader name -> shader asset guid.
-        #[arg(long)]
-        shader_map: Option<PathBuf>,
-        /// JSON map: `Assembly:Namespace.Class` -> script asset guid.
-        #[arg(long)]
-        script_map: Option<PathBuf>,
-        /// Print the manifest as one JSON document.
-        #[arg(long)]
-        json: bool,
-    },
-    /// List the entries of a `.unitypackage` and check its structure.
-    PackageRead {
-        /// The package.
-        file: PathBuf,
-        /// Print one JSON document.
-        #[arg(long)]
-        json: bool,
-    },
-    /// Extract a `.unitypackage` to `<out>/<guid>/{asset,asset.meta,pathname,preview.png}`.
-    PackageUnpack {
-        /// The package.
-        file: PathBuf,
-        /// Output directory.
-        #[arg(long)]
-        out: PathBuf,
     },
     /// Print the type tree of a class.
     Tree {
@@ -94,7 +58,7 @@ pub enum Cmd {
     },
     /// Print the field tree of one object (the first of the class unless --path-id).
     Peek {
-        /// The bundle.
+        /// The bundle or Unity project text asset (decided by extension).
         bundle: PathBuf,
         /// Class id or name.
         #[arg(long)]
@@ -122,7 +86,7 @@ pub enum Cmd {
     },
     /// Write one `objects.json` per class under --out.
     Objects {
-        /// The bundle.
+        /// The bundle or Unity project text asset (decided by extension).
         bundle: PathBuf,
         /// Output directory.
         #[arg(long)]
@@ -217,7 +181,7 @@ pub enum Cmd {
     },
     /// Typed GameObject hierarchy: local TRS, world position, components, depth histogram.
     Scene {
-        /// The bundle.
+        /// The bundle or Unity project text asset (decided by extension).
         bundle: PathBuf,
         /// Print one JSON document.
         #[arg(long)]
@@ -250,7 +214,7 @@ pub enum Cmd {
     },
     /// Materials with shader, typed properties and resolved texture files.
     Materials {
-        /// The bundle.
+        /// The bundle or Unity project text asset (decided by extension).
         bundle: PathBuf,
         /// Print one JSON document.
         #[arg(long)]
@@ -266,7 +230,7 @@ pub enum Cmd {
     },
     /// Write every object as a Unity YAML document (`<ClassId>_<pathId>.asset`) plus a manifest.
     Yaml {
-        /// The bundle.
+        /// The bundle or Unity project text asset (decided by extension).
         bundle: PathBuf,
         /// Output directory.
         #[arg(long)]
@@ -283,14 +247,6 @@ pub enum Cmd {
         /// The YAML asset.
         file: PathBuf,
         /// Print one JSON document including every body.
-        #[arg(long)]
-        json: bool,
-    },
-    /// Avatars: humanoid bones resolved to rig nodes by bone name.
-    Avatar {
-        /// The bundle.
-        bundle: PathBuf,
-        /// Print one JSON document.
         #[arg(long)]
         json: bool,
     },

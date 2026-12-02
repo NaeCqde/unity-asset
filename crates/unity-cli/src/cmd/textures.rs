@@ -1,12 +1,12 @@
 //! `unity textures`: one PNG per Texture2D plus a manifest.
 
 use super::usage::{node_paths, Usage};
+use crate::input::Input;
 use crate::output::print_json;
 use crate::texture_formats;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use std::path::Path;
-use unity_io::Bundle;
 use unity_model::classes::ids;
 use unity_model::classes::texture::Texture2D;
 use unity_model::export::file_stem;
@@ -54,8 +54,9 @@ fn one(resolver: &Resolver<'_>, o: &Object<'_>, out: &Path, usage: &Usage, scene
 
 /// Run `unity textures`.
 pub fn run(path: &Path, out: &Path, json: bool) -> Result<()> {
-    let bundle = Bundle::open(path)?;
-    let resolver = Resolver::new(&bundle);
+    let input = Input::open(path)?;
+    let bundle = input.bundle()?;
+    let resolver = Resolver::new(bundle);
     let scene = Scene::build(&resolver)?;
     let usage = Usage::build(&resolver, &scene)?;
     std::fs::create_dir_all(out).with_context(|| format!("creating {}", out.display()))?;

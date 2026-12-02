@@ -41,6 +41,13 @@ crates/unity-model/           typed layer over `Val` (deps: unity-io, unity-text
   src/rig.rs                  avatar bone names / TOS paths -> scene nodes
   src/export/                 mesh -> neutral JSON / OBJ+MTL, texture -> RGBA8 -> PNG, material -> JSON
   tests/                      scene.rs, assets.rs, roundtrip.rs (real sample bundles)
+crates/unity-asset/          Unity project **text assets** as the primary input (deps: unity-yaml, unity-yaml-bridge, unity-io, anyhow)
+  src/asset.rs                `TextAsset::read` / `write` / `to_text`: the ordered documents of one file, byte-identical round trip
+  src/split.rs                header / `--- !u!<class> &<id>` markers / the newlines between them (`split().join() == input`)
+  src/document.rs             `TextDocument { class_id, file_id, type_name, val, source }`: the field tree plus the text it came from
+  src/fidelity.rs             `Fidelity` (round trip, line diffs) and `Loss` (what the field tree cannot spell back)
+  src/scene.rs                text documents -> `unity_model::scene::Scene` objects (`m_TagString` -> `m_Tag`)
+  tests/round_trip.rs         every fixture in `tests/data/{2019,2022}` is byte-identical, plus field values and losses
 crates/unity-yaml/            Unity text-YAML reader/writer (deps: anyhow only)
   src/document.rs             `parse`, `UnityDocument { class_id, file_id, type, stripped, body }`, `%YAML`/`%TAG` header
   src/node.rs                 `Node::{Null, Bool, Int, Float, Str, Flow, FlowSeq, Seq, Map}`, `Text` (quote style + raw spelling), `Number` (literal), builders, accessors
@@ -59,23 +66,8 @@ crates/unity-package/         `.unitypackage` container (deps: anyhow, flate2 wi
   src/guid.rs                 `Guid` (32 lower-case hex digits), v4-shaped from a SHA-256 digest
   tests/fixtures.rs           round trip of the real extracted package (skipped when absent)
 crates/unity-codec/           generic DXBC bytecode decoding and Val<->Mesh buffer helpers (deps: unity-io, anyhow)
-  src/access.rs, mesh.rs      typed reads of Mesh / Material objects from `Val` (`Mesh::patch_val` for write-back)
-  src/shader.rs, dxbc/        Shader object -> SHDR programs; DXBC container + program decoder
-  src/extract/                recovers the cipher constants from the bytecode and the MAC from the Material
-  src/variant.rs, cipher.rs   hash chain, MAC, parallel key recovery (bit-exact ports)
-  src/layout.rs, decode.rs    solves the vertex layout, decodes/encodes f32 positions in shader operation order
-  src/analysis.rs             whole-bundle analysis (`analyze`)
-  src/restore.rs, roundtrip.rs  restore in place / re-encode through `ObjectMut::set_val`, full write-back loop
-  src/compare.rs              restored mesh vs the original build
-  tests/                      sha256 table of earlier builds, reference equality, round trip, ported vectors
-crates/unity-export/          bundle -> `Package` (deps: unity-io, unity-model, unity-package, unity-yaml, unity-yaml-bridge)
-  src/plan.rs                 asset set, GUIDs, pathnames, owner table (bundle object -> asset + local file id)
-  src/prefab.rs               prefab membership: root Transform -> GameObject, components, children
-  src/link.rs                 PPtr rewriting (`Linker`), shader/script resolution, reference statistics
-  src/convert.rs, texture.rs  object -> YAML document; Texture2D -> PNG + `TextureImport`
-  src/names.rs, maps.rs       deterministic GUIDs and pathnames; `--shader-map` / `--script-map` tables
-  src/report.rs               the manifest (`Report::to_json`)
-  tests/package.rs            determinism, structure, self-consistency, fidelity, textures (sample bundles)
+  src/dxbc/                   DXBC container, display/opcode/operand tables, program decoder
+  src/mesh.rs                 `Mesh` vertex streams and index buffers out of a `Val`, and back (`patch_val`)
 crates/unity-retarget/        Unity 2019.4 <-> 2022.3 conversion (deps: unity-io, anyhow, serde_json)
   src/version.rs              `Version` (2019.4.31f1 / 2022.3.22f1), container and SerializedFile numbers
   src/rule.rs, src/lit.rs     `Rule` (path, op, default literal, `lossy`, `verified`), `Op`, `Dir`; literal values
@@ -95,6 +87,7 @@ crates/unity-retarget/        Unity 2019.4 <-> 2022.3 conversion (deps: unity-io
   examples/                   tree/field dumps used when the table was written
 crates/unity-cli/             binary `unity`
   src/main.rs, cmd/*.rs       one module per subcommand (`cmd/package.rs`: package, package-read, package-unpack)
+  src/input.rs                `Input::open`: bundle or text asset, decided by extension, then by a `%YAML` sniff
   tests/cli.rs                end-to-end tests of the binary
 ```
 
@@ -194,6 +187,26 @@ version < 17 file is rejected, never written.
 
 ## CLI: `unity`
 
+**The input is whatever the path points at.** Every command takes one path (or several, for
+`info`) and decides from the extension:
+
+| extension | input |
+|---|---|
+| `.unity .prefab .asset .mat .anim .controller .mask .overrideController .physicMaterial .renderTexture .meta` | text asset (`unity-asset`) |
+| `.unity3d .bundle .vrca .bytes .ab` | bundle (`unity-io`) |
+| anything else | text asset when the file starts with `%YAML`, otherwise a bundle |
+
+Text assets were Unity's original input format and are now the primary one: the same
+`unity ls / peek / objects / tree / yaml / yaml-parse / materials / anims / info / scene /
+usage` commands answer for a `.unity`, `.prefab`, `.asset`, `.mat`, `.anim`, `.controller`,
+`.mask`, `.meta` or bundle node, with the same flags and the same JSON shapes (only names
+that a bundle resolves through a `PPtr` stay `null` in text, because a text asset refers to
+other *files*, not to objects inside the same file). Naming a `.prefab` is what `unity scene`
+does for a bundle's prefab hierarchy too, so a prefab needs no separate command.
+`bundle-write`, `bundle-roundtrip`, `extract`, `retarget`, `retarget-check`, `package*`,
+`avatar`, `meshes`, `textures` and `formats` need a bundle; they refuse a text asset with an
+error that says so.
+
 Every command takes `--json` (exactly one JSON document on stdout, nothing else; errors go to
 stderr) and otherwise prints a compact human form. Any parse failure exits non-zero.
 `--strict` also turns trailing bytes (type tree consumed less than the object's size) and
@@ -201,10 +214,10 @@ layout problems into errors.
 
 | command | what it does |
 |---|---|
-| `unity info [--json] [--strict] <bundle...>` | nodes, SerializedFile count, Unity version, class inventory (class id, name, count); `--strict` parses every object |
-| `unity ls <bundle> [--class ID\|Name] [--limit N] [--json]` | path ids, class, size, name when cheaply reachable (reads only up to `m_Name`) |
-| `unity tree <bundle> --class ID\|Name [--index N] [--json]` | type tree of a class (`--index` picks a MonoBehaviour script variant) |
-| `unity peek <bundle> --class ID\|Name [--path-id ID] [--depth N] [--strict] [--json]` | one object's field tree, nested values summarised below `--depth` |
+| `unity info [--json] [--strict] <input...>` | nodes/documents, SerializedFile count for a bundle, Unity version (a text asset has none on disk), class inventory (class id, name, count); `--strict` parses every object |
+| `unity ls <input> [--class ID\|Name] [--limit N] [--json]` | path ids, class, size, name when cheaply reachable (reads only up to `m_Name`) |
+| `unity tree <input> --class ID\|Name [--index N] [--json]` | type tree of a class (bundle: from the type tree; text: the union of the parsed fields); `--index` picks a MonoBehaviour script variant |
+| `unity peek <input> --class ID\|Name [--path-id ID] [--depth N] [--strict] [--json]` | one object's field tree, nested values summarised below `--depth` |
 | `unity formats <bundle>` | Texture2D histogram over `m_Width`/`m_Height`/`m_TextureFormat`/`m_MipCount` (always JSON) |
 | `unity objects <bundle> --out DIR [--class C] [--max-bytes N] [--max-array N] [--strict] [--json]` | per-class `DIR/<id>_<Class>/objects.json` shaped `{"class","classId","count","objects":[...]}`; huge arrays and byte blobs become `{"elided":true,"len":N,...}`; identifying fields (names, ids, sizes, formats, PPtrs) are never elided |
 | `unity bundle-write <in> <out> [--compression none\|lz4\|lzma] [--json]` | repack: re-serialize every SerializedFile, copy resources byte-for-byte, recompress every block (default lz4); prints the node table (offset, flags, size, sha256), block summary, sizes, and the sha256 of input and output file |
@@ -370,6 +383,74 @@ the path for the full 16-file test). Copy name = guid: `New_Material.mat` 1d42c9
 `habataki.anim` dd20a751…, `shabon_wing.controller` 74070e08…, `shape1..4.anim` 1045df9e… / 54ad08e5… / fbf87def… / 72ff9b9f…,
 `wing_growL.anim` a6269f3b…, `wing_growR.anim` 1ffeb803…. The three prefabs (about 240-270 KB each) are not copied.
 
+## Text assets (`unity-asset`)
+
+A **text asset** is Unity's YAML serialization of the objects a bundle holds — `.unity`,
+`.prefab`, `.asset`, `.mat`, `.anim`, `.controller`, `.mask`, `.overrideController`,
+`.physicMaterial`, `.renderTexture`, and importer `.meta` files (kept verbatim: they carry no
+objects).
+
+```rust
+let scene = unity_asset::TextAsset::read(path)?;        // ordered Vec<TextDocument>
+for doc in scene.documents() {
+    println!("{} {} {}", doc.class_id(), doc.file_id(), doc.type_name());
+    let name = doc.val().get("m_Name").and_then(Val::as_str);
+}
+assert!(scene.fidelity().byte_identical);                // text -> TextAsset -> text
+scene.write(other)?;
+
+// The hierarchy of a `.unity` scene or a `.prefab`, with the bundle path's assembly code.
+let objects = scene.scene_objects();
+let refs: Vec<unity_model::scene::TextObject> = objects
+    .iter()
+    .map(|o| unity_model::scene::TextObject {
+        class_id: o.class_id,
+        file_id: o.file_id,
+        class_name: &o.type_name,
+        val: &o.val,
+    })
+    .collect();
+let scene = unity_model::scene::Scene::from_objects(&refs)?;   // hierarchy, world TRS, components
+```
+
+**The round trip is the gate**: `text -> TextAsset -> text` is byte-identical for every
+file Unity wrote. Each document keeps the chunk it came from and echoes it, so a file the
+emitter would spell differently (a scene wraps long `m_Children` lists on every element, a
+prefab on the first) still reproduces exactly; `TextAsset::emitter_fidelity()` reports those
+cases instead of hiding them. Editing a document (`TextDocument::val_mut`, `set_val`) makes
+it write from its field tree.
+
+What text cannot represent is **reported, not guessed** (`TextAsset::losses()`, `Loss` per
+document, `unity yaml-parse --json`): `1` is `bool` or `int`, `1.0` is `f32` or `f64`, an
+all-zero string is a byte blob or a string, `{fileID: 5}` is a `PPtr` or a plain struct,
+`{x: 1, y: 2, z: 3}` is a Vector3 or a plain struct, and `m_TagString: Player` names a tag the
+text does not define (a bundle has the index, text has the name; `m_Tag = Manager::tag_index`
+converts for the built-in tags). Spelling follows the same rule: `{fileID: 1, guid: ..., type: 2}`
+and other short flow mappings come back as block mappings, and `00000000000000000000000000000000`
+as `0`. Unity's importer reads a block mapping as well as a flow one, so an edited asset still
+loads, but the text no longer looks exactly like Unity's (the acceptance run edited documents
+that hold no references, so this spelling difference was not exercised in Unity). `stripped` documents are placeholder objects of a
+prefab instance: they are kept, written back unchanged, and expose class/file id but no
+fields. An unknown class id keeps its document, its fields, and its class name as
+`"<name>"` when the list knows it (otherwise the id alone) — nothing is dropped.
+
+Text scene acceptance (Unity 2022.3.22f1, batchmode, scratch `Assets/unity-rs-check/` in
+`urs-v2022`, deleted again afterwards): a crate-written `.prefab` (6 objects, 4 bones, a
+SkinnedMeshRenderer reading `grid_mesh_skinned`) and a crate-written `.unity` scene (3 roots,
+10 objects, 2 MeshRenderers, 1 light) import with **0 errors and 0 warnings**, load with every
+field value intact (world positions `1,2,3` / `1.5,2,3` / `1.5,2.25,3`, skybox
+`Default-Skybox`), and Unity's own rewrite of the imported scene is **byte-identical** to the
+file the crate wrote. The prefab's rewrite differs in exactly two lines — Unity renames the
+root GameObject to the asset file name (`m_Name: fixture_prefab` -> `crate_prefab`), which it
+does for the editor's own prefab too.
+
+Fixture origin: `crates/unity-asset/tests/data/{2019,2022}/` are Unity-written assets from
+`/Volumes/D/work/unity-version-diff/<version>/Assets/fixtures/` (read-only) — `fixture_prefab.prefab`,
+`fixture_material.mat`, `fixture_animator.controller`, `fixture_avatar_mask.mask`,
+`fixture_rotation.anim`, `fixture_properties.asset`. Each is asserted byte-identical after a
+text -> `TextAsset` -> text round trip, and their field values are asserted against the
+tables in the test file.
+
 ## Model API (`unity-model`)
 
 ```rust
@@ -394,17 +475,18 @@ New commands (all take `--json`; `--out` ones also write `manifest.json`):
 
 | command | what it does |
 |---|---|
-| `unity scene <bundle> [--json]` | hierarchy root -> children with local TRS, world position, component classes, depth histogram |
+| `unity scene <input> [--json]` | hierarchy root -> children with local TRS, world position, component classes, depth histogram (`.unity` scene, `.prefab`, or a bundle) |
 | `unity textures <bundle> --out DIR [--json]` | one PNG per Texture2D (`.resS`-streamed and Crunch included), manifest with dims/format/source nodes |
 | `unity meshes <bundle> --out DIR [--obj] [--json]` | per-mesh neutral JSON (+ `.obj`/`.mtl`), channel report, nodes using the mesh |
-| `unity materials <bundle> [--json]` | shader name, typed properties, texture slots with resolved PNG names, users |
-| `unity anims <bundle> [--json]` | clips: bindings (path hash resolved against the scene, class), streamed/dense/constant curve stores |
-| `unity avatar <bundle> [--json]` | humanoid bones resolved to rig nodes by bone name, TOS paths resolved |
-| `unity package <bundle> --out F.unitypackage [--assets-dir DIR] [--shader-map JSON] [--script-map JSON] [--json]` | export the bundle as a `.unitypackage` (see below); `--assets-dir` also writes the project tree (`Assets/...` + `.meta`); `--json` prints the manifest |
-| `unity package-read <file> [--json]` | entries (guid, pathname, importer, size) and structural problems |
-| `unity package-unpack <file> --out DIR` | writes `DIR/<guid>/{asset,asset.meta,pathname,preview.png}` |
+| `unity materials <input> [--json]` | shader name, typed properties, texture slots with resolved PNG names, users (text: properties and `PPtr` ids, names stay `null`) |
+| `unity anims <input> [--json]` | clips: bindings (path hash resolved against the scene, class), streamed/dense/constant curve stores |
 
-## `.unitypackage` export (`unity-package`, `unity-export`)
+## `.unitypackage` export (moved to `/Volumes/D/work/vrchat-rs`)
+
+The `.unitypackage` export (`vrchat package`, `vrchat package-read`, `vrchat package-unpack`)
+and the avatar rig resolution (`vrchat avatar`, `unity-rig`) now live in the separate repository
+`/Volumes/D/work/vrchat-rs`, which depends on these crates by path. `unity-io` and its parsers
+stay here. The sections below describe that pipeline and are kept as the reference for it.
 
 Stage scope: build the container and wire references. Opening the result in a real Unity is a
 later stage; nothing here was validated by Unity.
@@ -423,7 +505,7 @@ with `mainObjectFileID` (.asset .mat .anim .controller .mask), `MonoImporter` (.
 `DefaultImporter` (folders, `folderAsset: yes`); each ends with `userData: `,
 `assetBundleName: `, `assetBundleVariant: `.
 
-**Asset set** (what `unity package` writes):
+**Asset set** (what `vrchat package` writes):
 
 | bundle objects | asset | main `fileID` |
 |---|---|---|
@@ -502,11 +584,11 @@ edges), `rejected`, `unresolved` (`missingShader`, `unresolvedScript`, `droppedR
   (`m_PrefabInstance`, `m_CorrespondingSourceObject`, layout version differences) are
   written as zero/absent; the import has to be checked in a real Unity.
 
-## Unity-2022 layout (`unity-export/src/shape`)
+## Unity-2022 layout (moved: `vrchat-rs/crates/unity-export/src/shape`)
 
 A first real import (Unity 2022.3.22f1, 0 errors) showed every `Mesh` with 0 vertices: the
 hex payload had been written *into* `m_DataSize`. Fixes, checked against Unity's own output
-(`crates/unity-export/tests/fixtures/refmesh.asset`, `refprefab.prefab`):
+(`vrchat-rs/crates/unity-export/tests/fixtures/refmesh.asset`, `refprefab.prefab`):
 
 - **`TypelessData`** is `Val::Typeless`. Unity writes `<key>: <byte count>` and, at the same
   indentation, `_typelessdata: <hex>` (`m_DataSize`). An empty payload writes `<key>: 0`
@@ -533,7 +615,7 @@ hex payload had been written *into* `m_DataSize`. Fixes, checked against Unity's
   bundle* (VRChat keeps the controllers in the avatar descriptor's playable layers), so
   Unity's `animatorsWithController 0` is faithful, not a loss. The pointer is written as a
   `{fileID, guid, type: 2}` reference whenever the bundle has one.
-- Tests: `unity-export/tests/shape_diff.rs` (key skeletons of Mesh, SkinnedMeshRenderer,
+- Tests: `vrchat-rs/crates/unity-export/tests/shape_diff.rs` (key skeletons of Mesh, SkinnedMeshRenderer,
   Animator, Transform, GameObject vs the Unity-authored files; `m_DataSize` + `_typelessdata`
   length check) and `unity-yaml-bridge/tests/typeless.rs`.
 
@@ -558,3 +640,10 @@ Tests need the sample bundles under `/tmp/sm4task` (`sample_a`, `sample_b`, `ref
   (`codec::bundle::read_bundle`) dumped the nodes of `sample_a`; their SHA-256 and sizes are
   pinned in `crates/unity-io/tests/samples.rs` and match this library byte for byte.
   The test additionally asserts stability across two opens.
+- Text assets: every file in `crates/unity-asset/tests/data/{2019,2022}` (20 files, 206 KB,
+  from Unity 2019.4.31f1 and 2022.3.22f1) is asserted byte-identical after
+  `text -> TextAsset -> text`; a Unity 2022 authored `.prefab` from
+  `/Volumes/D/work/unity-yaml-fixtures/unity-authored/refprefab.prefab` reproduces too.
+- Unity import check (2022.3.22f1 batchmode, `urs-v2022`): six files — three crate-written,
+  three written by the editor itself — imported with 0 errors and 0 warnings; the crate's
+  `.unity` and the editor's rewrite of it are byte-identical.

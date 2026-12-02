@@ -200,7 +200,7 @@ fn textures_writes_one_png_per_texture() {
 }
 
 #[test]
-fn meshes_materials_anims_avatar_emit_json() {
+fn meshes_materials_anims_emit_json() {
     let dir = temp_dir("meshes");
     let v = json_of(&[
         "meshes",
@@ -224,9 +224,6 @@ fn meshes_materials_anims_avatar_emit_json() {
         15
     );
     assert_eq!(json_of(&["anims", SAMPLE_B, "--json"])["clipCount"], 595);
-    let a = json_of(&["avatar", SAMPLE_B, "--json"]);
-    assert_eq!(a["avatars"][0]["humanBoneCount"], 53);
-    assert_eq!(a["avatars"][0]["resolvedHumanBones"], 53);
 }
 
 #[test]
@@ -258,34 +255,91 @@ fn yaml_writes_and_checks_every_object() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A fixture written by Unity itself, shared with `unity-asset`'s tests.
+fn fixture(name: &str) -> String {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../unity-asset/tests/data")
+        .join(name);
+    path.to_str().expect("utf-8 path").to_owned()
+}
+
 #[test]
-fn package_read_and_unpack_agree_with_package() {
-    if !std::path::Path::new(SAMPLE_B).is_file() {
-        return;
-    }
-    let dir = temp_dir("package");
-    std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("b.unitypackage");
-    let file_s = file.to_str().unwrap();
-    let assets = dir.join("project");
-    let manifest = json_of(&[
-        "package",
-        SAMPLE_B,
-        "--out",
-        file_s,
-        "--assets-dir",
-        assets.to_str().unwrap(),
+fn text_asset_is_read_by_extension() {
+    let info = json_of(&["info", "--json", &fixture("2022/fixture_prefab.prefab")]);
+    let doc = &info["bundles"][0];
+    assert_eq!(doc["textAsset"], true);
+    assert_eq!(doc["documentCount"], 15);
+    let game_objects = doc["classes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["classId"] == 1)
+        .expect("a GameObject");
+    assert_eq!(game_objects["count"], 6);
+}
+
+#[test]
+fn scene_from_text_has_the_same_hierarchy() {
+    let scene = json_of(&[
+        "scene",
         "--json",
+        &fixture("2022/scene_prefab_instance.unity"),
     ]);
-    let entries = manifest["archive"]["entries"].as_u64().unwrap();
-    assert_eq!(manifest["totals"]["assets"].as_u64(), Some(entries));
-    assert!(assets.join("Assets/sample_b").is_dir());
-    let read = json_of(&["package-read", file_s, "--json"]);
-    assert_eq!(read["entries"].as_array().unwrap().len() as u64, entries);
-    assert!(read["problems"].as_array().unwrap().is_empty());
-    let out = dir.join("unpacked");
-    let r = unity(&["package-unpack", file_s, "--out", out.to_str().unwrap()]);
-    assert!(r.status.success());
-    assert_eq!(std::fs::read_dir(&out).unwrap().count() as u64, entries);
-    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(scene["nodeCount"], 4);
+    assert_eq!(scene["rootCount"], 2);
+    assert_eq!(scene["orphanCount"], 0);
+    let root = &scene["roots"][0];
+    assert_eq!(root["name"], "accept_root");
+    let cube = &root["children"][0];
+    assert_eq!(cube["name"], "accept_cube");
+    assert_eq!(cube["worldPosition"], serde_json::json!([1.5, 2.0, 3.0]));
+    let deep = &cube["children"][0];
+    assert_eq!(deep["depth"], 2);
+    assert_eq!(deep["worldPosition"], serde_json::json!([1.5, 2.25, 3.0]));
+}
+
+#[test]
+fn material_properties_come_from_text() {
+    let mats = json_of(&["materials", "--json", &fixture("2022/mat_standard.mat")]);
+    assert_eq!(mats["materialCount"], 1);
+    let m = &mats["materials"][0];
+    assert_eq!(m["name"], "mat_standard");
+    let floats = m["floats"].as_array().unwrap();
+    assert!(floats.iter().any(|f| f["property"] == "_Glossiness"));
+    let colors = m["colors"].as_array().unwrap();
+    assert!(colors.iter().any(|c| c["property"] == "_Color"));
+}
+
+#[test]
+fn bundle_only_commands_refuse_text_with_a_reason() {
+    let out = unity(&["formats", &fixture("2022/fixture_prefab.prefab")]);
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("is a Unity text asset"), "stderr: {err}");
+}
+
+#[test]
+fn yaml_parse_reports_the_round_trip_of_a_scene() {
+    let parsed = json_of(&[
+        "yaml-parse",
+        "--json",
+        &fixture("2022/scene_prefab_instance.unity"),
+    ]);
+    assert_eq!(parsed["byteIdentical"], true);
+    assert_eq!(parsed["documents"].as_array().unwrap().len(), 18);
+    // The emitter wraps this scene's m_Children lists differently; the file is still reproduced.
+    assert_eq!(parsed["emitterIdentical"], false);
+    assert!(!parsed["emitterDifferences"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn yaml_parse_keeps_importer_metadata_verbatim() {
+    let parsed = json_of(&[
+        "yaml-parse",
+        "--json",
+        &fixture("2019/mat_standard.mat.meta"),
+    ]);
+    assert_eq!(parsed["plain"], true);
+    assert_eq!(parsed["byteIdentical"], true);
+    assert_eq!(parsed["documents"].as_array().unwrap().len(), 0);
 }

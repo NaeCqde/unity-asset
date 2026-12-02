@@ -1,0 +1,13 @@
+[package]
+name = "unity-asset"
+description = "Unity project text assets (.unity, .prefab, .asset, .mat, ...) as typed objects"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+unity-io = { path = "../unity-io" }
+unity-yaml = { path = "../unity-yaml" }
+unity-yaml-bridge = { path = "../unity-yaml-bridge" }

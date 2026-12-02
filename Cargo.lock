@@ -365,16 +365,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
+name = "unity-asset"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "unity-io",
+ "unity-yaml",
+ "unity-yaml-bridge",
+]
+
+[[package]]
 name = "unity-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
  "serde_json",
- "unity-export",
+ "unity-asset",
  "unity-io",
  "unity-model",
- "unity-package",
  "unity-retarget",
  "unity-yaml",
  "unity-yaml-bridge",
@@ -386,20 +395,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "unity-io",
-]
-
-[[package]]
-name = "unity-export"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "png",
- "serde_json",
- "unity-io",
- "unity-model",
- "unity-package",
- "unity-yaml",
- "unity-yaml-bridge",
 ]
 
 [[package]]

@@ -2,14 +2,16 @@
 
 use super::all_objects;
 use crate::classes;
+use crate::input::Input;
 use crate::output::print_json;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use unity_asset::TextDocument;
 use unity_io::json::{to_json, JsonOpts};
-use unity_io::{Bundle, ObjectEntry, SerializedFile};
+use unity_io::{ObjectEntry, SerializedFile};
 
 /// Fields an analyst always needs in full: names, hierarchy and reference lists.
 const KEEP_FIELDS: &[&str] = &[
@@ -28,7 +30,7 @@ const KEEP_FIELDS: &[&str] = &[
 
 /// Arguments of `unity objects`.
 pub struct Args {
-    /// The bundle.
+    /// The bundle or text asset.
     pub bundle: PathBuf,
     /// Output directory.
     pub out: PathBuf,
@@ -54,18 +56,12 @@ struct ClassResult {
 
 /// Run `unity objects`.
 pub fn run(args: &Args) -> Result<()> {
-    let bundle = Bundle::open(&args.bundle)?;
+    let input = Input::open(&args.bundle)?;
     let wanted = args
         .class
         .as_deref()
-        .map(|c| classes::resolve(&bundle, c))
+        .map(|c| classes::resolve(&input, c))
         .transpose()?;
-    let mut by_class: BTreeMap<i32, Vec<_>> = BTreeMap::new();
-    for (f, o) in all_objects(&bundle) {
-        if wanted.is_none_or(|w| w == o.class_id) {
-            by_class.entry(o.class_id).or_default().push((f, o));
-        }
-    }
     std::fs::create_dir_all(&args.out)
         .with_context(|| format!("creating {}", args.out.display()))?;
     let opts = JsonOpts {
@@ -74,8 +70,32 @@ pub fn run(args: &Args) -> Result<()> {
         keep_fields: KEEP_FIELDS.iter().map(|s| (*s).to_owned()).collect(),
         head: 0,
     };
-    let groups: Vec<Group<'_>> = by_class.into_iter().rev().collect();
-    let results = process_all(groups, &args.out, &opts)?;
+    let results = match &input {
+        Input::Bundle { bundle, .. } => {
+            let mut by_class: BTreeMap<i32, Vec<_>> = BTreeMap::new();
+            for (f, o) in all_objects(bundle) {
+                if wanted.is_none_or(|w| w == o.class_id) {
+                    by_class.entry(o.class_id).or_default().push((f, o));
+                }
+            }
+            let groups: Vec<Group<'_>> = by_class.into_iter().rev().collect();
+            process_all(groups, &args.out, &opts)?
+        }
+        Input::Text { asset, .. } => {
+            let file = input.file_name();
+            let mut by_class: BTreeMap<i32, Vec<&TextDocument>> = BTreeMap::new();
+            for d in asset.documents() {
+                if wanted.is_none_or(|w| w == d.class_id()) {
+                    by_class.entry(d.class_id()).or_default().push(d);
+                }
+            }
+            by_class
+                .into_iter()
+                .rev()
+                .map(|(id, docs)| write_text_class(id, &docs, &file, &args.out, &opts))
+                .collect::<Result<Vec<_>>>()?
+        }
+    };
 
     let failures: usize = results.iter().map(|r| r.failures).sum();
     let problems: Vec<&String> = results.iter().flat_map(|r| &r.problems).collect();
@@ -140,6 +160,45 @@ fn dir_name(id: i32, class: &str) -> String {
     format!("{id}_{clean}")
 }
 
+/// Write one class directory; `docs` is the class's objects, each already a field map.
+fn write_class_dir(
+    id: i32,
+    class: &str,
+    docs: Vec<Value>,
+    errors: Vec<Value>,
+    problems: Vec<String>,
+    count: usize,
+    out: &Path,
+) -> Result<ClassResult> {
+    let mut doc = Map::new();
+    doc.insert("class".into(), json!(class));
+    doc.insert("classId".into(), json!(id));
+    doc.insert("count".into(), json!(count));
+    let error_count = errors.len();
+    doc.insert("objects".into(), Value::Array(docs));
+    if error_count > 0 {
+        doc.insert("errors".into(), Value::Array(errors));
+    }
+    let rel = format!("{}/objects.json", dir_name(id, class));
+    let dest = out.join(&rel);
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&dest, serde_json::to_vec_pretty(&Value::Object(doc))?)
+        .with_context(|| format!("writing {}", dest.display()))?;
+    Ok(ClassResult {
+        summary: json!({
+            "class": class,
+            "classId": id,
+            "count": count,
+            "errors": error_count,
+            "path": rel,
+        }),
+        problems,
+        failures: 0,
+    })
+}
+
 fn write_class(
     id: i32,
     objs: &[(&SerializedFile, &ObjectEntry)],
@@ -180,24 +239,36 @@ fn write_class(
             }
         }
     }
-    let mut doc = Map::new();
-    doc.insert("class".into(), json!(class));
-    doc.insert("classId".into(), json!(id));
-    doc.insert("count".into(), json!(objs.len()));
-    doc.insert("objects".into(), Value::Array(docs));
-    if !errors.is_empty() {
-        doc.insert("errors".into(), Value::Array(errors.clone()));
+    let count = docs.len() + errors.len();
+    let mut result = write_class_dir(id, &class, docs, errors.clone(), problems, count, out)?;
+    result.failures = errors.len();
+    Ok(result)
+}
+
+/// One class of a text asset: the documents are already field trees, so nothing can fail.
+fn write_text_class(
+    id: i32,
+    documents: &[&TextDocument],
+    file: &str,
+    out: &Path,
+    opts: &JsonOpts,
+) -> Result<ClassResult> {
+    let class = documents
+        .first()
+        .map_or_else(|| format!("Class{id}"), |d| d.type_name().to_owned());
+    let mut docs = Vec::with_capacity(documents.len());
+    for d in documents {
+        let mut m = Map::new();
+        m.insert("pathId".into(), json!(d.file_id()));
+        m.insert("file".into(), json!(file));
+        match to_json(d.val(), opts) {
+            Value::Object(fields) => m.extend(fields),
+            other => {
+                m.insert("value".into(), other);
+            }
+        }
+        docs.push(Value::Object(m));
     }
-    let rel = format!("{}/objects.json", dir_name(id, &class));
-    let dest = out.join(&rel);
-    if let Some(parent) = dest.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(&dest, serde_json::to_vec_pretty(&Value::Object(doc))?)
-        .with_context(|| format!("writing {}", dest.display()))?;
-    Ok(ClassResult {
-        summary: json!({"class": class, "classId": id, "count": objs.len(), "errors": errors.len(), "path": rel}),
-        problems,
-        failures: errors.len(),
-    })
+    let count = docs.len();
+    write_class_dir(id, &class, docs, Vec::new(), Vec::new(), count, out)
 }

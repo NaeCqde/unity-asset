@@ -1,11 +1,12 @@
 //! `unity anims`: AnimationClips with their bindings and curve stores.
 
+use crate::input::Input;
 use crate::output::print_json;
 use anyhow::Result;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
-use unity_io::{class_ids, Bundle};
+use unity_io::class_ids;
 use unity_model::classes::animation_clip::AnimationClip;
 use unity_model::classes::ids;
 use unity_model::scene::Scene;
@@ -66,8 +67,9 @@ fn clip_json(
 
 /// Run `unity anims`.
 pub fn run(path: &Path, json: bool) -> Result<()> {
-    let bundle = Bundle::open(path)?;
-    let resolver = Resolver::new(&bundle);
+    let input = Input::open(path)?;
+    let bundle = input.bundle()?;
+    let resolver = Resolver::new(bundle);
     let scene = Scene::build(&resolver)?;
     let hashes = scene.path_hashes();
     let mut entries = Vec::new();

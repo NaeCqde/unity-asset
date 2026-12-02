@@ -1,11 +1,14 @@
-//! The GameObject/Transform hierarchy of a bundle: parent/child links, local and world
-//! matrices, depth, stable paths and component lookup.
+//! The GameObject/Transform hierarchy of a bundle or a text scene: parent/child links,
+//! local and world matrices, depth, stable paths and component lookup.
 //!
-//! Build it with [`Scene::build`]; resolve typed components of a node with
-//! [`Scene::component`] and friends.
+//! Build it with [`Scene::build`] (bundle) or [`Scene::from_objects`] (text scene); resolve
+//! typed components of a node with [`Scene::component`] and friends.
 
 mod build;
 mod components;
+mod text;
+
+pub use text::TextObject;
 
 use crate::math::{Mat4, Quat, Vec3};
 use std::collections::HashMap;

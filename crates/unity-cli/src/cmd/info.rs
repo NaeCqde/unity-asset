@@ -1,11 +1,11 @@
 //! `unity info`: container facts and the class inventory.
 
+use crate::input::Input;
 use crate::output::{human_size, print_json};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use unity_io::Bundle;
 
 /// Run `unity info` over several bundles.
 pub fn run(paths: &[PathBuf], json: bool, strict: bool) -> Result<()> {
@@ -25,13 +25,22 @@ pub fn run(paths: &[PathBuf], json: bool, strict: bool) -> Result<()> {
         .filter(|d| strict && d["problems"].as_array().is_some_and(|p| !p.is_empty()))
         .collect();
     if !failed.is_empty() {
-        bail!("--strict: {} bundle(s) have problems", failed.len());
+        bail!("--strict: {} input(s) have problems", failed.len());
     }
     Ok(())
 }
 
 fn describe(path: &Path, strict: bool) -> Result<Value> {
-    let bundle = Bundle::open(path)?;
+    let input = Input::open(path)?;
+    match &input {
+        Input::Bundle { .. } => bundle_doc(path, &input, strict),
+        Input::Text { asset, .. } => Ok(text_doc(path, asset, strict)),
+    }
+}
+
+/// Container facts of a bundle.
+fn bundle_doc(path: &Path, input: &Input, strict: bool) -> Result<Value> {
+    let bundle = input.bundle()?;
     let size = std::fs::metadata(path)
         .with_context(|| format!("stat {}", path.display()))?
         .len();
@@ -81,6 +90,7 @@ fn describe(path: &Path, strict: bool) -> Result<Value> {
     Ok(json!({
         "path": path.display().to_string(),
         "size": size,
+        "textAsset": false,
         "unityFsVersion": h.version,
         "unityVersion": h.unity_version,
         "unityRevision": h.unity_revision,
@@ -94,6 +104,60 @@ fn describe(path: &Path, strict: bool) -> Result<Value> {
         "classes": classes,
         "problems": problems,
     }))
+}
+
+/// Facts of a text asset: the same shape, with no container and one "file" per asset.
+///
+/// `--strict` reports the documents whose field tree cannot spell the text back (a text asset
+/// has no object bytes to check for trailing data).
+fn text_doc(path: &Path, asset: &unity_asset::TextAsset, strict: bool) -> Value {
+    let mut inventory: BTreeMap<i32, (String, usize)> = BTreeMap::new();
+    for d in asset.documents() {
+        inventory
+            .entry(d.class_id())
+            .or_insert_with(|| (d.type_name().to_owned(), 0))
+            .1 += 1;
+    }
+    let total: usize = inventory.values().map(|(_, n)| n).sum();
+    let classes: Vec<Value> = inventory
+        .iter()
+        .map(|(id, (name, n))| json!({ "classId": id, "name": name, "count": n }))
+        .collect();
+    let problems: Vec<String> = if strict {
+        asset
+            .losses()
+            .iter()
+            .map(|l| {
+                format!(
+                    "class {} &{}: {} line(s) not reproducible from the field tree",
+                    l.class_id,
+                    l.file_id,
+                    l.differences.len()
+                )
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let file_name = crate::input::file_name(path);
+    json!({
+        "path": path.display().to_string(),
+        "size": std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
+        "textAsset": true,
+        "unityFsVersion": 0,
+        "unityVersion": "",
+        "unityRevision": "",
+        "flags": 0,
+        "blocks": 0,
+        "nodeCount": 1,
+        "nodes": [{ "path": file_name, "kind": "text", "flags": 0, "size": asset.to_text().len() }],
+        "serializedFiles": 0,
+        "files": [],
+        "totalObjects": total,
+        "documentCount": asset.documents().len(),
+        "classes": classes,
+        "problems": problems,
+    })
 }
 
 /// Parse every object and describe failures and trailing bytes.
@@ -116,6 +180,16 @@ fn verify_objects(f: &unity_io::SerializedFile) -> Vec<String> {
 }
 
 fn print_human(d: &Value) {
+    if d["textAsset"].as_bool() == Some(true) {
+        println!(
+            "{}  {}  Unity text asset, {} document(s), {} object(s)",
+            d["path"].as_str().unwrap_or(""),
+            human_size(d["size"].as_u64().unwrap_or(0)),
+            d["documentCount"],
+            d["totalObjects"]
+        );
+        return print_inventory(d);
+    }
     println!(
         "{}  {}  UnityFS v{}  Unity {} ({})",
         d["path"].as_str().unwrap_or(""),
@@ -136,6 +210,11 @@ fn print_human(d: &Value) {
             n["path"].as_str().unwrap_or("")
         );
     }
+    print_inventory(d);
+}
+
+/// The class inventory table and the problems of one described input.
+fn print_inventory(d: &Value) {
     for c in d["classes"].as_array().into_iter().flatten() {
         println!(
             "  {:>5} {:<28} {}",
