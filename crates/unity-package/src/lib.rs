@@ -1,0 +1,37 @@
+//! Reading and writing Unity `.unitypackage` archives.
+//!
+//! A package is a gzipped ustar archive with one directory per asset GUID:
+//!
+//! ```text
+//! <guid>/asset         the asset bytes (missing for folders)
+//! <guid>/asset.meta    the importer block, see [`Meta`]
+//! <guid>/pathname      Assets/<folder>/<name>.<ext>
+//! <guid>/preview.png   optional
+//! ```
+//!
+//! [`Package`] holds the assets keyed by [`Guid`]; the archive it writes is a pure function
+//! of its content (entries ordered by GUID, one fixed mtime, uid/gid 0, deterministic
+//! compression), so repeated runs are byte-identical. No external `tar`/`gzip` is run.
+//!
+//! ```
+//! use unity_package::{AssetEntry, Guid, Meta, Package};
+//! let guid = Guid::parse("0123456789abcdef0123456789abcdef").unwrap();
+//! let mut p = Package::new();
+//! p.add_asset(guid, AssetEntry {
+//!     asset_bytes: Some(b"%YAML 1.1\n".to_vec()),
+//!     meta: Meta::prefab(&guid),
+//!     pathname: "Assets/X/a.prefab".into(),
+//!     preview: None,
+//! }).unwrap();
+//! let back = Package::from_bytes(&p.to_bytes().unwrap()).unwrap();
+//! assert_eq!(back.get(&guid), p.get(&guid));
+//! ```
+
+mod guid;
+mod meta;
+mod package;
+mod tar;
+
+pub use guid::Guid;
+pub use meta::{Importer, Meta, TextureImport};
+pub use package::{AssetEntry, Package, DEFAULT_MTIME};

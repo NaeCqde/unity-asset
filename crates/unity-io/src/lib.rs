@@ -1,0 +1,48 @@
+//! `unity-io`: a generic, type-tree driven reader for Unity asset bundles.
+//!
+//! The crate reads UnityFS containers ([`Bundle`]), the SerializedFiles inside them
+//! ([`SerializedFile`]) and decodes any object into a neutral value tree ([`Val`]) by
+//! walking the type tree the bundle itself carries. Nothing about a class layout is
+//! hardcoded: only Unity's on-disk primitives and the field names of the tree are used.
+//!
+//! ```no_run
+//! # fn main() -> anyhow::Result<()> {
+//! let bundle = unity_io::Bundle::open("avatar.vrca")?;
+//! for file in bundle.files() {
+//!     for obj in file.objects().iter().filter(|o| o.class_id == 28) {
+//!         let texture = file.read_object(obj)?;
+//!         println!("{:?}", texture.get("m_Name"));
+//!     }
+//! }
+//! # Ok(()) }
+//! ```
+
+pub mod bundle;
+pub mod bundle_edit;
+pub mod bundle_write;
+pub mod class_ids;
+pub mod common_strings;
+pub mod compression;
+pub mod json;
+pub mod reader;
+pub mod serialized;
+pub mod sha256;
+pub mod stype;
+pub mod typetree;
+pub mod typetree_read;
+pub mod typetree_write;
+pub mod value;
+pub mod writer;
+
+pub use bundle::{BlockInfo, Bundle, BundleHeader, BundleNode};
+pub use bundle_edit::{Change, Edit};
+pub use bundle_write::WriteOptions;
+pub use compression::Compression;
+pub use reader::Reader;
+pub use serialized::{
+    External, Object, ObjectEdit, ObjectEntry, ObjectMut, ObjectRead, SerializedFile,
+};
+pub use stype::SerializedType;
+pub use typetree::{Node, TypeTree};
+pub use value::Val;
+pub use writer::Writer;
