@@ -21,6 +21,8 @@ pub struct TextDocument {
     source: String,
     val: Val,
     pristine: bool,
+    /// The node tree of an edit that kept the spelling (see [`TextDocument::set_document`]).
+    edited: Option<UnityDocument>,
 }
 
 impl TextDocument {
@@ -32,6 +34,7 @@ impl TextDocument {
             source: source.into(),
             val,
             pristine: true,
+            edited: None,
         }
     }
 
@@ -68,6 +71,7 @@ impl TextDocument {
     /// Mutable access to the field tree; the document is then written from it.
     pub fn val_mut(&mut self) -> &mut Val {
         self.pristine = false;
+        self.edited = None;
         &mut self.val
     }
 
@@ -75,6 +79,19 @@ impl TextDocument {
     pub fn set_val(&mut self, val: Val) {
         self.val = val;
         self.pristine = false;
+        self.edited = None;
+    }
+
+    /// Replace the parsed nodes, which the document is written from from now on.
+    ///
+    /// The field tree is re-inferred from `doc`, so [`TextDocument::val`] sees the edit, and
+    /// the rest of the document keeps the spelling the nodes carry (a flow `{fileID: 0}`
+    /// stays on one line).
+    pub fn set_document(&mut self, doc: UnityDocument) {
+        self.val = node_to_val(&doc.body);
+        self.doc = doc;
+        self.pristine = false;
+        self.edited = Some(self.doc.clone());
     }
 
     /// True while the document still writes the text Unity wrote.
@@ -94,13 +111,16 @@ impl TextDocument {
         write_document(&self.to_document())
     }
 
-    /// The document as a parsed node tree: Unity's spelling while untouched, the field tree
-    /// after an edit.
+    /// The document as a parsed node tree: Unity's spelling while untouched, the edited nodes
+    /// after a node edit, the field tree after a field-tree edit.
     pub fn to_document(&self) -> UnityDocument {
         if self.pristine {
             return self.doc.clone();
         }
-        self.from_val()
+        match &self.edited {
+            Some(doc) => doc.clone(),
+            None => self.from_val(),
+        }
     }
 
     /// The document as the field tree spells it (ignoring the parsed nodes).

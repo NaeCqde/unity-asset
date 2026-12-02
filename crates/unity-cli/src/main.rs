@@ -14,7 +14,9 @@ mod cli;
 mod cmd;
 mod input;
 mod output;
+mod select;
 mod texture_formats;
+mod value;
 
 use anyhow::Result;
 use clap::Parser;
@@ -117,6 +119,43 @@ fn run(cli: Cli) -> Result<()> {
             bundle,
             out,
             check,
+            json,
+        }),
+        Cmd::Get {
+            file,
+            path_id,
+            class,
+            field,
+            json,
+        } => cmd::get::run(&file, path_id, class.as_deref(), &field, json),
+        Cmd::Paths {
+            file,
+            path_id,
+            class,
+            max_depth,
+            json,
+        } => cmd::paths::run(&file, path_id, class.as_deref(), max_depth, json),
+        Cmd::Set {
+            file,
+            path_id,
+            class,
+            field,
+            value,
+            kind,
+            out,
+            in_place,
+            force,
+            json,
+        } => cmd::set::run(cmd::set::Args {
+            file: &file,
+            path_id,
+            class: class.as_deref(),
+            field: &field,
+            value: &value,
+            kind: &kind,
+            out: out.as_deref(),
+            in_place,
+            force,
             json,
         }),
         Cmd::YamlParse { file, json } => cmd::yaml_parse::run(&file, json),

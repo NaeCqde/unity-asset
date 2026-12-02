@@ -1,7 +1,7 @@
 //! End-to-end tests of the `unity` binary against the sample bundles.
 
 use serde_json::Value;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 const SAMPLE_B: &str = "/tmp/sm4task/sample_b.bundle";
@@ -342,4 +342,672 @@ fn yaml_parse_keeps_importer_metadata_verbatim() {
     assert_eq!(parsed["plain"], true);
     assert_eq!(parsed["byteIdentical"], true);
     assert_eq!(parsed["documents"].as_array().unwrap().len(), 0);
+}
+
+// ---- field commands: `get`, `paths`, `set` ----
+
+/// The first GameObject of `2022/fixture_prefab.prefab`.
+const GAME_OBJECT: &str = "564584836897337511";
+
+/// The SkinnedMeshRenderer of the same file.
+const RENDERER: &str = "8962456486344264816";
+
+/// A writable copy of a fixture (`tests/data` is never modified).
+fn copy_fixture(tag: &str, name: &str) -> PathBuf {
+    let dir = temp_dir(tag);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let src = fixture(name);
+    let dst = dir.join(Path::new(&src).file_name().expect("a file name"));
+    std::fs::copy(&src, &dst).expect("copy the fixture");
+    dst
+}
+
+/// `text` cut into one chunk per `--- !u!` marker (what `split()` keeps per document).
+fn chunks(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for line in text.lines() {
+        if out.is_empty() || line.starts_with("--- ") {
+            out.push(String::new());
+        }
+        if let Some(last) = out.last_mut() {
+            last.push_str(line);
+            last.push('\n');
+        }
+    }
+    out
+}
+
+/// The lines two chunks differ in.
+fn changed_lines(before: &str, after: &str) -> Vec<String> {
+    let (a, b): (Vec<&str>, Vec<&str>) = (before.lines().collect(), after.lines().collect());
+    assert_eq!(a.len(), b.len(), "the chunk changed line count");
+    a.iter()
+        .zip(&b)
+        .filter(|(x, y)| x != y)
+        .map(|(_, y)| (*y).to_owned())
+        .collect()
+}
+
+#[test]
+fn get_reads_a_scalar_an_array_and_a_struct() {
+    let f = fixture("2022/fixture_prefab.prefab");
+    let name = json_of(&[
+        "get",
+        &f,
+        "--path-id",
+        GAME_OBJECT,
+        "--field",
+        "m_Name",
+        "--json",
+    ]);
+    assert_eq!(name["pathId"].as_i64(), Some(564584836897337511));
+    assert_eq!(name["class"], "GameObject");
+    assert_eq!(name["field"], "m_Name");
+    assert_eq!(name["kind"], "string");
+    assert_eq!(name["value"], "empty_a");
+
+    // `--class` picks the document without a path id when only one has that class.
+    let item = json_of(&[
+        "get",
+        &f,
+        "--class",
+        "SkinnedMeshRenderer",
+        "--field",
+        "m_Materials[0]",
+        "--json",
+    ]);
+    assert_eq!(item["kind"], "ref");
+    assert_eq!(item["value"]["fileID"], 2100000);
+    assert_eq!(item["pathId"].as_i64(), Some(8962456486344264816));
+
+    let whole = json_of(&[
+        "get",
+        &f,
+        "--path-id",
+        RENDERER,
+        "--field",
+        "m_Materials",
+        "--json",
+    ]);
+    assert_eq!(whole["kind"], "array");
+    assert_eq!(whole["value"].as_array().map(Vec::len), Some(1));
+
+    let source = json_of(&[
+        "get",
+        &f,
+        "--path-id",
+        GAME_OBJECT,
+        "--field",
+        "m_CorrespondingSourceObject",
+        "--json",
+    ]);
+    assert_eq!(source["kind"], "object");
+    assert_eq!(source["value"]["m_FileID"], 0);
+
+    // A dotted index path settles on the same element as the bracketed one.
+    let dotted = json_of(&[
+        "get",
+        &f,
+        "--path-id",
+        RENDERER,
+        "--field",
+        "m_Materials.0",
+        "--json",
+    ]);
+    assert_eq!(dotted["value"], item["value"]);
+
+    let out = unity(&["get", &f, "--path-id", GAME_OBJECT, "--field", "m_Name"]);
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "GameObject &564584836897337511 m_Name = \"empty_a\" (string)"
+    );
+}
+
+#[test]
+fn get_names_the_candidates_and_the_nearest_sibling() {
+    let f = fixture("2022/fixture_prefab.prefab");
+    let out = unity(&["get", &f, "--field", "m_Name"]);
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("hold m_Name"), "stderr: {err}");
+    assert!(
+        err.contains("GameObject &564584836897337511"),
+        "stderr: {err}"
+    );
+    assert!(err.contains("--path-id"), "stderr: {err}");
+
+    let out = unity(&["get", &f, "--path-id", GAME_OBJECT, "--field", "m_Nam"]);
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("no field `m_Nam`") && err.contains("nearest existing sibling: `m_Name`"),
+        "stderr: {err}"
+    );
+
+    let out = unity(&[
+        "get",
+        &f,
+        "--path-id",
+        GAME_OBJECT,
+        "--field",
+        "m_Component[9]",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("nearest existing sibling: `m_Component[0]`"),
+        "stderr: {err}"
+    );
+
+    // A single-document file needs no --path-id.
+    let mat = fixture("2022/mat_standard.mat");
+    let name = json_of(&["get", &mat, "--field", "m_Name", "--json"]);
+    assert_eq!(name["value"], "mat_standard");
+}
+
+#[test]
+fn paths_lists_what_can_be_set() {
+    let f = fixture("2022/fixture_prefab.prefab");
+    let out = unity(&["paths", &f, "--path-id", GAME_OBJECT]);
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.first(), Some(&"m_ObjectHideFlags"));
+    for want in [
+        "m_Name",
+        "m_Component[0]",
+        "m_Component[0]/component/m_FileID",
+        "m_CorrespondingSourceObject/m_PathID",
+    ] {
+        assert!(lines.contains(&want), "missing {want} in {text}");
+    }
+
+    let shallow = unity(&["paths", &f, "--path-id", GAME_OBJECT, "--max-depth", "1"]);
+    let shallow: Vec<String> = String::from_utf8_lossy(&shallow.stdout)
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    assert!(shallow.iter().any(|p| p == "m_Name"));
+    assert!(shallow.iter().any(|p| p == "m_Component"));
+    assert!(!shallow.iter().any(|p| p.contains('/')));
+
+    let one = json_of(&["paths", &f, "--path-id", GAME_OBJECT, "--json"]);
+    let docs = one["documents"].as_array().expect("documents");
+    assert_eq!(docs.len(), 1);
+    assert_eq!(docs[0]["pathId"].as_i64(), Some(564584836897337511));
+    assert_eq!(docs[0]["class"], "GameObject");
+    let paths = docs[0]["paths"].as_array().expect("paths");
+    assert!(paths.iter().any(|p| p == "m_Name"));
+
+    // Without --path-id every document is listed, and the text form labels each block.
+    let all = json_of(&["paths", &f, "--json"]);
+    assert_eq!(all["documents"].as_array().map(Vec::len), Some(15));
+    let out = unity(&["paths", &f]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("# SkinnedMeshRenderer &8962456486344264816\n"),
+        "stdout: {text}"
+    );
+
+    let out = unity(&["paths", &f, "--path-id", "1"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no document with path id 1"));
+}
+
+#[test]
+fn set_out_changes_only_the_edited_line() {
+    let dir = temp_dir("set-out");
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let source = fixture("2022/fixture_prefab.prefab");
+    let before = std::fs::read_to_string(&source).expect("read the fixture");
+    let input = dir.join("in.prefab");
+    std::fs::write(&input, &before).expect("write the copy");
+    let out = dir.join("out.prefab");
+    let (input, out) = (
+        input.to_str().expect("utf-8 path"),
+        out.to_str().expect("utf-8 path"),
+    );
+    let report = json_of(&[
+        "set",
+        input,
+        "--path-id",
+        GAME_OBJECT,
+        "--field",
+        "m_Name",
+        "--value",
+        "renamed",
+        "--out",
+        out,
+        "--json",
+    ]);
+    assert_eq!(report["pathId"].as_i64(), Some(564584836897337511));
+    assert_eq!(report["class"], "GameObject");
+    assert_eq!(report["field"], "m_Name");
+    assert_eq!(report["old"], "empty_a");
+    assert_eq!(report["new"], "renamed");
+    assert_eq!(report["changed"], true);
+    assert_eq!(report["documentsChanged"], 1);
+    let after = std::fs::read_to_string(out).expect("read the output");
+    assert_eq!(report["bytes"].as_u64(), Some(after.len() as u64));
+
+    // Byte-identical evidence: the 15 other chunks are equal, the edited one moved one line.
+    let (old, new) = (chunks(&before), chunks(&after));
+    assert_eq!(old.len(), new.len());
+    let differing: Vec<usize> = old
+        .iter()
+        .zip(&new)
+        .enumerate()
+        .filter(|(_, (a, b))| a != b)
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(differing.len(), 1, "documents {differing:?} changed");
+    assert_eq!(differing[0], 1);
+    assert!(new[1].starts_with("--- !u!1 &564584836897337511\n"));
+    assert_eq!(
+        changed_lines(&old[1], &new[1]),
+        ["  m_Name: renamed".to_owned()]
+    );
+    // The input file was not touched.
+    assert_eq!(std::fs::read_to_string(input).expect("read"), before);
+}
+
+#[test]
+fn set_in_place_rewrites_the_copy() {
+    let copy = copy_fixture("set-in-place", "2022/fixture_prefab.prefab");
+    let path = copy.to_str().expect("utf-8 path");
+    let report = json_of(&[
+        "set",
+        path,
+        "--path-id",
+        GAME_OBJECT,
+        "--field",
+        "m_Layer",
+        "--value",
+        "7",
+        "--in-place",
+        "--json",
+    ]);
+    assert_eq!(report["old"], 0);
+    assert_eq!(report["new"], 7);
+    assert_eq!(report["changed"], true);
+    assert_eq!(
+        report["bytes"].as_u64(),
+        Some(std::fs::metadata(&copy).expect("metadata").len())
+    );
+    let got = json_of(&[
+        "get",
+        path,
+        "--path-id",
+        GAME_OBJECT,
+        "--field",
+        "m_Layer",
+        "--json",
+    ]);
+    assert_eq!(got["value"], 7);
+    assert_eq!(got["kind"], "int");
+
+    // Setting the value already there is reported as unchanged and writes the same bytes.
+    let again = json_of(&[
+        "set",
+        path,
+        "--path-id",
+        GAME_OBJECT,
+        "--field",
+        "m_Layer",
+        "--value",
+        "7",
+        "--in-place",
+        "--json",
+    ]);
+    assert_eq!(again["changed"], false);
+    assert_eq!(again["documentsChanged"], 0);
+}
+
+#[test]
+fn set_kind_converts_or_refuses() {
+    let copy = copy_fixture("set-kind", "2022/fixture_prefab.prefab");
+    let path = copy.to_str().expect("utf-8 path");
+    let dir = temp_dir("set-kind-out");
+    std::fs::create_dir_all(&dir).expect("temp dir");
+
+    // int -> string: the field really becomes a quoted string.
+    let text = dir.join("string.prefab");
+    let text = text.to_str().expect("utf-8 path");
+    let report = json_of(&[
+        "set",
+        path,
+        "--path-id",
+        GAME_OBJECT,
+        "--field",
+        "m_Layer",
+        "--value",
+        "5",
+        "--kind",
+        "string",
+        "--out",
+        text,
+        "--json",
+    ]);
+    assert_eq!(report["old"], 0);
+    assert_eq!(report["new"], "5");
+    assert!(std::fs::read_to_string(text)
+        .expect("read")
+        .contains("\n  m_Layer: '5'\n"));
+    let got = json_of(&[
+        "get",
+        text,
+        "--path-id",
+        GAME_OBJECT,
+        "--field",
+        "m_Layer",
+        "--json",
+    ]);
+    assert_eq!(got["kind"], "string");
+    assert_eq!(got["value"], "5");
+
+    // string -> int: a word is refused (and nothing is written).
+    let never = dir.join("never.prefab");
+    let never = never.to_str().expect("utf-8 path");
+    let bad = unity(&[
+        "set",
+        path,
+        "--path-id",
+        GAME_OBJECT,
+        "--field",
+        "m_Layer",
+        "--value",
+        "abc",
+        "--out",
+        never,
+    ]);
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("is not a number"));
+
+    // A float must be spelled with a fraction, or it would read back as an int.
+    let bad = unity(&[
+        "set",
+        path,
+        "--path-id",
+        GAME_OBJECT,
+        "--field",
+        "m_Layer",
+        "--value",
+        "3",
+        "--kind",
+        "float",
+        "--out",
+        never,
+    ]);
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&bad.stderr)
+        .contains("the text dialect would read it back as an int"));
+    assert!(!std::path::Path::new(never).exists(), "nothing written");
+
+    let floats = dir.join("float.prefab");
+    let floats = floats.to_str().expect("utf-8 path");
+    let report = json_of(&[
+        "set",
+        path,
+        "--path-id",
+        GAME_OBJECT,
+        "--field",
+        "m_Layer",
+        "--value",
+        "3.5",
+        "--kind",
+        "float",
+        "--out",
+        floats,
+        "--json",
+    ]);
+    assert_eq!(report["new"], 3.5);
+    assert!(std::fs::read_to_string(floats)
+        .expect("read")
+        .contains("\n  m_Layer: 3.5\n"));
+    let got = json_of(&[
+        "get",
+        floats,
+        "--path-id",
+        GAME_OBJECT,
+        "--field",
+        "m_Layer",
+        "--json",
+    ]);
+    assert_eq!(got["kind"], "float");
+
+    // An unknown kind is refused before anything is written.
+    let bad = unity(&[
+        "set",
+        path,
+        "--path-id",
+        GAME_OBJECT,
+        "--field",
+        "m_Layer",
+        "--value",
+        "1",
+        "--kind",
+        "vector",
+        "--out",
+        never,
+    ]);
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("unknown --kind"));
+}
+
+#[test]
+fn set_refuses_what_the_text_dialect_cannot_say() {
+    let copy = copy_fixture("set-refuse-value", "2022/fixture_prefab.prefab");
+    let path = copy.to_str().expect("utf-8 path");
+    let dir = temp_dir("set-refuse-value-out");
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let out = dir.join("out.prefab");
+    let out = out.to_str().expect("utf-8 path");
+
+    // A reference struct: writing it would drop `guid`/`type`, so it is refused.
+    let bad = unity(&[
+        "set",
+        path,
+        "--path-id",
+        GAME_OBJECT,
+        "--field",
+        "m_CorrespondingSourceObject",
+        "--value",
+        "{m_FileID: 0, m_PathID: 0}",
+        "--out",
+        out,
+    ]);
+    assert_eq!(bad.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&bad.stderr);
+    assert!(err.contains("is the reference struct"), "stderr: {err}");
+
+    let err = String::from_utf8_lossy(&bad.stderr);
+    assert!(err.contains("read-only for `set`"), "stderr: {err}");
+    assert!(err.contains("{fileID: 0}"), "stderr: {err}");
+
+    // Its members cannot be set either: the text says `fileID`, the field tree `m_FileID`.
+    let bad = unity(&[
+        "set",
+        path,
+        "--path-id",
+        GAME_OBJECT,
+        "--field",
+        "m_CorrespondingSourceObject/m_PathID",
+        "--value",
+        "42",
+        "--out",
+        out,
+    ]);
+    assert_eq!(bad.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&bad.stderr);
+    assert!(err.contains("m_FileID`/`m_PathID`"), "stderr: {err}");
+    assert!(!std::path::Path::new(out).exists(), "nothing written");
+
+    let array = dir.join("array.prefab");
+    let array = array.to_str().expect("utf-8 path");
+    let bad = unity(&[
+        "set",
+        path,
+        "--path-id",
+        RENDERER,
+        "--field",
+        "m_Materials",
+        "--value",
+        "{fileID: 0}",
+        "--out",
+        array,
+    ]);
+    assert_eq!(bad.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&bad.stderr);
+    assert!(err.contains("it is an array"), "stderr: {err}");
+    assert!(err.contains("fileID: 0"), "stderr: {err}");
+
+    let report = json_of(&[
+        "set",
+        path,
+        "--path-id",
+        RENDERER,
+        "--field",
+        "m_Materials",
+        "--value",
+        "[{fileID: 2100000, guid: 11111111111111111111111111111111, type: 2}]",
+        "--out",
+        array,
+        "--json",
+    ]);
+    assert_eq!(report["new"][0]["guid"], "11111111111111111111111111111111");
+    let got = json_of(&[
+        "get",
+        array,
+        "--path-id",
+        RENDERER,
+        "--field",
+        "m_Materials",
+        "--json",
+    ]);
+    assert_eq!(got["value"][0]["guid"], "11111111111111111111111111111111");
+}
+
+#[test]
+fn set_refuses_to_overwrite_and_to_write_a_read_only_file() {
+    let copy = copy_fixture("set-refuse-write", "2022/fixture_prefab.prefab");
+    let path = copy.to_str().expect("utf-8 path");
+    let dir = temp_dir("set-refuse-write-out");
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let taken = dir.join("taken.prefab");
+    std::fs::write(&taken, "not ours").expect("write the existing file");
+    let taken = taken.to_str().expect("utf-8 path");
+
+    let bad = unity(&[
+        "set",
+        path,
+        "--path-id",
+        GAME_OBJECT,
+        "--field",
+        "m_Layer",
+        "--value",
+        "1",
+        "--out",
+        taken,
+    ]);
+    assert_eq!(bad.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&bad.stderr);
+    assert!(
+        err.contains("pass --force to overwrite it"),
+        "stderr: {err}"
+    );
+    assert_eq!(std::fs::read_to_string(taken).expect("read"), "not ours");
+
+    let report = json_of(&[
+        "set",
+        path,
+        "--path-id",
+        GAME_OBJECT,
+        "--field",
+        "m_Layer",
+        "--value",
+        "1",
+        "--out",
+        taken,
+        "--force",
+        "--json",
+    ]);
+    assert_eq!(report["new"], 1);
+
+    // --in-place on a file the user cannot write.
+    let mut perms = std::fs::metadata(&copy).expect("metadata").permissions();
+    perms.set_readonly(true);
+    std::fs::set_permissions(&copy, perms).expect("make the copy read-only");
+    let bad = unity(&[
+        "set",
+        path,
+        "--path-id",
+        GAME_OBJECT,
+        "--field",
+        "m_Layer",
+        "--value",
+        "2",
+        "--in-place",
+    ]);
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("is read-only"));
+    let mut perms = std::fs::metadata(&copy).expect("metadata").permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
+    perms.set_readonly(false);
+    std::fs::set_permissions(&copy, perms).expect("restore write access");
+
+    // Neither flag: the command says which one it needs.
+    let bad = unity(&[
+        "set",
+        path,
+        "--path-id",
+        GAME_OBJECT,
+        "--field",
+        "m_Layer",
+        "--value",
+        "3",
+    ]);
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("pass --out"));
+
+    // Both flags are rejected by the parser.
+    let bad = unity(&[
+        "set",
+        path,
+        "--path-id",
+        GAME_OBJECT,
+        "--field",
+        "m_Layer",
+        "--value",
+        "3",
+        "--out",
+        taken,
+        "--in-place",
+    ]);
+    assert_eq!(bad.status.code(), Some(2));
+}
+
+#[test]
+fn field_commands_refuse_a_bundle() {
+    let out = unity(&["paths", SAMPLE_B]);
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("is a UnityFS bundle"), "stderr: {err}");
+    let doc = json_of(&["paths", &fixture("2022/fixture_prefab.prefab"), "--json"]);
+    assert!(doc["documents"].as_array().is_some_and(|d| !d.is_empty()));
+}
+
+#[test]
+fn get_resolves_the_document_that_holds_the_field() {
+    let f = fixture("2022/fixture_prefab.prefab");
+    let doc = json_of(&["get", &f, "--field", "m_Bones[0]", "--json"]);
+    assert_eq!(doc["class"], "SkinnedMeshRenderer");
+    assert_eq!(doc["pathId"], RENDERER.parse::<i64>().unwrap());
+    let out = unity(&["get", &f, "--field", "m_Mesh"]);
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("documents") && err.contains("hold m_Mesh") && err.contains("--path-id"),
+        "stderr: {err}"
+    );
 }

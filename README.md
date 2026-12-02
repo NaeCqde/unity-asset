@@ -434,6 +434,62 @@ prefab instance: they are kept, written back unchanged, and expose class/file id
 fields. An unknown class id keeps its document, its fields, and its class name as
 `"<name>"` when the list knows it (otherwise the id alone) — nothing is dropped.
 
+### Field commands (`unity get`, `unity paths`, `unity set`)
+
+Reading and changing one field of one document, for a script or an agent.
+
+| command | what it does |
+|---|---|
+| `unity get <file> --field P [--path-id N] [--class C] [--json]` | one field, its value and its kind; exits 1 when the path does not exist, naming the nearest existing sibling |
+| `unity paths <file> [--path-id N] [--class C] [--max-depth D] [--json]` | every field path of a document (that document only with `--path-id`, every document otherwise), leaves and containers, arrays as `name[i]` |
+| `unity set <file> --field P --value V [--kind auto\|int\|float\|string\|bool] (--out F \| --in-place) [--force] [--json]` | replaces one field and writes the file back |
+
+`--path-id` is optional when the file holds exactly one document that matches; otherwise the
+error lists the candidates. `--class` takes an id or a name. The three commands need a text
+asset (a bundle is refused: `is a UnityFS bundle: it has no text documents, fields or field
+paths (a bundle cannot answer this); pass the .prefab/.asset/.unity text asset instead`).
+
+**Path grammar**: field names separated by `/` (or `.`), array elements as `[i]` or `.i`.
+`m_Name`, `m_SavedProperties/m_TexEnvs[0]/first`, `m_Children.2`, `m_Floats`,
+`m_CorrespondingSourceObject/m_FileID`. No leading or trailing separator, no empty segment.
+
+**`--json` shapes**:
+
+```
+get   {"pathId","class","field","kind","value"}
+paths {"documents":[{"pathId","class","paths":[...]}]}
+set   {"pathId","class","field","old","new","changed":bool,"bytes":N,"documentsChanged":N}
+```
+
+`kind` is `bool`, `int`, `uint`, `float`, `string`, `bytes`, `ref`, `object`, `array` or
+`empty`. The text form of `get` is `GameObject &564584836897337511 m_Name = "empty_a" (string)`;
+text `paths` labels each block with `# <class> &<pathId>` when more than one document is listed.
+
+**`set` rules**
+
+- Exactly one of `--out` (a new file; an existing one needs `--force`) and `--in-place` (refused
+  when the file is not writable). Nothing is written when the value or the path is refused.
+- The edit goes into the document's parsed nodes, so the document is re-emitted with Unity's
+  own spelling and the edited line is the only line that changes. Every other document of the
+  file is echoed from the chunk it came from, so it cannot change at all.
+  `crates/unity-cli/tests/cli.rs` asserts this by chunk: editing one `m_Name` of
+  `2022/fixture_prefab.prefab` moves exactly one line of exactly one document.
+- `--kind auto` (the default) keeps the kind the field already has; an explicit `--kind`
+  converts. A struct or array is replaced as a whole from a flow literal
+  (`--field m_Materials --value '[]'`, `m_Materials --value '[{fileID: 2100000, guid: ..., type: 2}]'`).
+- `set` reports `changed: false` and `documentsChanged: 0` when the value was already there.
+
+**What cannot be set** (loud error, no silent kind change)
+
+| case | error |
+|---|---|
+| a reference struct as a whole | `it is the reference struct '{fileID: 0}'; the text spells a reference as '{fileID: ...}' or '{fileID, guid, type}', which the field tree reads as 'm_FileID'/'m_PathID', so a reference is read-only for 'set'` |
+| a member of a reference struct | `the text spells the enclosing reference as '{fileID: 0}' while the field tree names its members 'm_FileID'/'m_PathID'` |
+| a byte blob | `it is a byte blob, which the text dialect only spells as a hexadecimal string` |
+| `--kind int` with `true`/`false` | `the text dialect spells booleans 0 and 1, so a bool field is an int field here; pass 1 or 0` |
+| `--kind float` with an integral spelling (`3`) | `the text dialect would read it back as an int; write '3.0'` |
+| `--kind` nothing else (`vector`) | `unknown --kind "vector": use auto, int, float, string or bool` |
+
 Text scene acceptance (Unity 2022.3.22f1, batchmode, scratch `Assets/unity-rs-check/` in
 `urs-v2022`, deleted again afterwards): a crate-written `.prefab` (6 objects, 4 bones, a
 SkinnedMeshRenderer reading `grid_mesh_skinned`) and a crate-written `.unity` scene (3 roots,
