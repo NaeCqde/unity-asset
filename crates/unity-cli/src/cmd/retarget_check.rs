@@ -1,0 +1,41 @@
+//! `unity retarget-check`: report everything that does not match a Unity version, read only.
+
+use crate::output::print_json;
+use anyhow::Result;
+use std::path::Path;
+use unity_retarget::check::CheckSummary;
+use unity_retarget::retarget;
+use unity_retarget::version::Version;
+
+/// Run `unity retarget-check`.
+pub fn run(bundle: &Path, at: &str, json: bool) -> Result<()> {
+    let at = Version::parse(at)?;
+    let summary = retarget::check_path(bundle, at)?;
+    if json {
+        print_json(&summary.to_json())?;
+    } else {
+        print_text(bundle, &summary);
+    }
+    Ok(())
+}
+
+fn print_text(path: &Path, summary: &CheckSummary) {
+    println!(
+        "{} against {}: {} ({} objects encoded, {} classes skipped)",
+        path.display(),
+        summary.at,
+        if summary.ok {
+            "matches"
+        } else {
+            "DOES NOT MATCH"
+        },
+        summary.checked,
+        summary.skipped
+    );
+    for problem in &summary.problems {
+        println!(
+            "  {} (class {}, path id {}): {}",
+            problem.class, problem.class_id, problem.path_id, problem.problem
+        );
+    }
+}

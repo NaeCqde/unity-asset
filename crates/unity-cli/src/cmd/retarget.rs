@@ -1,0 +1,148 @@
+//! `unity retarget`: convert a bundle to the other Unity version and report what was lost.
+
+use crate::output::{human_size, print_json};
+use anyhow::{bail, Context, Result};
+use std::path::{Path, PathBuf};
+use unity_retarget::retarget::{self, Options};
+use unity_retarget::version::Version;
+
+/// A `unity retarget` invocation.
+pub struct Args<'a> {
+    /// The source bundle (read only).
+    pub input: &'a Path,
+    /// Where the converted bundle goes.
+    pub output: &'a Path,
+    /// `2019.4` or `2022.3`.
+    pub to: &'a str,
+    /// Overwrite an existing output file.
+    pub force: bool,
+    /// Print one JSON document instead of the text summary.
+    pub json: bool,
+    /// Also write the drop report as Markdown here.
+    pub report: Option<PathBuf>,
+}
+
+/// Run `unity retarget`.
+pub fn run(args: Args) -> Result<()> {
+    let to = Version::parse(args.to)?;
+    if let Some(path) = &args.report {
+        if retarget::same_file(args.input, path)? {
+            bail!(
+                "refusing to write the report onto the input {}: the input is read-only",
+                args.input.display()
+            );
+        }
+    }
+    let report = retarget::retarget(
+        args.input,
+        args.output,
+        &Options {
+            to,
+            force: args.force,
+        },
+    )?;
+    if let Some(path) = &args.report {
+        report
+            .write_markdown(path)
+            .with_context(|| format!("writing the report to {}", path.display()))?;
+    }
+    let size = std::fs::metadata(args.output).map(|m| m.len()).unwrap_or(0);
+    if args.json {
+        let mut doc = report.to_json();
+        if let Some(obj) = doc.as_object_mut() {
+            obj.insert("bytes".to_owned(), size.into());
+        }
+        print_json(&doc)?;
+    } else {
+        print_text(&report, size);
+    }
+    Ok(())
+}
+
+fn print_text(report: &unity_retarget::report::Report, size: u64) {
+    println!(
+        "{} -> {}: {} ({} objects in {} file(s), {} converted, {} type trees replaced)",
+        report.from,
+        report.to,
+        report.output,
+        report.objects,
+        report.files,
+        report.converted,
+        report.types_replaced
+    );
+    println!(
+        "container: UnityFS {} -> {}, flags 0x{:x} -> 0x{:x}, SerializedFile {} -> {}, unityVersion {} -> {}",
+        report.container.before.unity_fs,
+        report.container.after.unity_fs,
+        report.container.before.flags,
+        report.container.after.flags,
+        report.container.before.serialized,
+        report.container.after.serialized,
+        report.container.before.unity_version,
+        report.container.after.unity_version
+    );
+    println!(
+        "input {} is unchanged; wrote {}",
+        report.input,
+        human_size(size)
+    );
+    let dropped: Vec<&unity_retarget::report::RuleRow> = report
+        .rules
+        .iter()
+        .filter(|r| r.hits > 0 && matches!(r.kind, "drop" | "retype"))
+        .collect();
+    if dropped.is_empty() {
+        println!("dropped: nothing");
+    } else {
+        println!("dropped ({}):", dropped.len());
+        for row in dropped {
+            println!(
+                "  {} {} `{}` — {}{}{}",
+                row.class,
+                row.kind,
+                row.path,
+                row.action,
+                if row.lossy { " [lossy]" } else { "" },
+                if row.verified { "" } else { " [unverified]" }
+            );
+        }
+    }
+    let mut meaning: Vec<&unity_retarget::report::RuleRow> = report
+        .rules
+        .iter()
+        .filter(|r| {
+            (r.kind == "keep" || r.kind == "custom") && r.hits > 0 && (r.lossy || r.kind == "keep")
+        })
+        .collect();
+    meaning.dedup_by(|a, b| a.class_id == b.class_id && a.path == b.path);
+    if !meaning.is_empty() {
+        println!("changed meaning ({}):", meaning.len());
+        for row in meaning {
+            println!(
+                "  {} `{}` — {}{}",
+                row.class,
+                row.path,
+                row.action,
+                if row.lossy { " [lossy]" } else { "" }
+            );
+        }
+    }
+    for warning in &report.warnings {
+        println!("warning: {warning}");
+    }
+    if let Some(check) = &report.self_check {
+        println!(
+            "self-check against {}: {} ({} objects encoded, {} skipped, {} problem(s))",
+            report.to,
+            if check.ok { "clean" } else { "MISMATCH" },
+            check.checked,
+            check.skipped,
+            check.problems.len()
+        );
+    }
+    if report.lossy() {
+        println!("result: converted with losses (see the list above)");
+    } else {
+        println!("result: converted without losses");
+    }
+}
