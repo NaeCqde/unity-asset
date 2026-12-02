@@ -1,5 +1,6 @@
 //! `unity bundle-write` and `unity bundle-roundtrip`: repack a bundle, check the repack.
 
+use crate::input::Input;
 use crate::output::{human_size, print_json};
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
@@ -65,7 +66,8 @@ fn block_summary(bundle: &Bundle) -> Value {
 /// Run `unity bundle-write`.
 pub fn run(input: &Path, output: &Path, compression: &str, json: bool) -> Result<()> {
     let compression = parse_compression(compression)?;
-    let bundle = Bundle::open(input)?;
+    let opened = Input::open(input)?;
+    let bundle = opened.bundle()?;
     let bytes = bundle.to_bytes(&options(compression))?;
     std::fs::write(output, &bytes)?;
     let in_len = std::fs::metadata(input)?.len();
@@ -74,7 +76,7 @@ pub fn run(input: &Path, output: &Path, compression: &str, json: bool) -> Result
     if json {
         return print_json(&json!({
             "input": {"path": input.display().to_string(), "size": in_len, "sha256": in_sha,
-                      "blocks": block_summary(&bundle)},
+                      "blocks": block_summary(bundle)},
             "output": {"path": output.display().to_string(), "size": bytes.len(), "sha256": out_sha,
                        "compression": compression_name(compression), "blocks": block_summary(&written)},
             "nodes": node_table(&written),

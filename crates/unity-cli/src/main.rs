@@ -1,4 +1,9 @@
-//! `unity`: inspect, dump and extract Unity asset bundles from the command line.
+//! `unity`: inspect, dump and extract Unity project text assets and asset bundles from the
+//! command line.
+//!
+//! The input of a subcommand is whatever its path points at: a Unity project text asset
+//! (`.unity .prefab .asset .mat .anim .controller .mask ...`) or a UnityFS bundle
+//! (`.unity3d .bundle .vrca .bytes .ab`); see `input.rs` for the decision table.
 //!
 //! Every subcommand takes `--json` and then prints exactly one JSON document on stdout
 //! (nothing else); without it a compact human-readable form is printed. Diagnostics go
@@ -7,6 +12,7 @@
 mod classes;
 mod cli;
 mod cmd;
+mod input;
 mod output;
 mod texture_formats;
 
@@ -114,24 +120,6 @@ fn run(cli: Cli) -> Result<()> {
             json,
         }),
         Cmd::YamlParse { file, json } => cmd::yaml_parse::run(&file, json),
-        Cmd::Package {
-            bundle,
-            out,
-            assets_dir,
-            shader_map,
-            script_map,
-            json,
-        } => cmd::package::run(&cmd::package::Args {
-            bundle,
-            out,
-            assets_dir,
-            shader_map,
-            script_map,
-            json,
-        }),
-        Cmd::PackageRead { file, json } => cmd::package::read(&file, json),
-        Cmd::PackageUnpack { file, out } => cmd::package::unpack(&file, &out),
-        Cmd::Avatar { bundle, json } => cmd::avatar::run(&bundle, json),
     }
 }
 

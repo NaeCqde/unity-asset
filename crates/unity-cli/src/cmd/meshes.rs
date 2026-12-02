@@ -1,11 +1,11 @@
 //! `unity meshes`: per-mesh neutral JSON, optional OBJ/MTL, and the channel report.
 
 use super::usage::{node_paths, Usage};
+use crate::input::Input;
 use crate::output::print_json;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use std::path::Path;
-use unity_io::Bundle;
 use unity_model::classes::ids;
 use unity_model::classes::material::Material;
 use unity_model::classes::mesh::Mesh;
@@ -87,8 +87,9 @@ fn one(
 
 /// Run `unity meshes`.
 pub fn run(path: &Path, out: &Path, obj: bool, json: bool) -> Result<()> {
-    let bundle = Bundle::open(path)?;
-    let resolver = Resolver::new(&bundle);
+    let input = Input::open(path)?;
+    let bundle = input.bundle()?;
+    let resolver = Resolver::new(bundle);
     let scene = Scene::build(&resolver)?;
     let usage = Usage::build(&resolver, &scene)?;
     std::fs::create_dir_all(out).with_context(|| format!("creating {}", out.display()))?;

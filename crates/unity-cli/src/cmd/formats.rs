@@ -1,23 +1,25 @@
 //! `unity formats`: a histogram of Texture2D dimensions, formats and mip counts.
 
 use super::all_objects;
+use crate::input::Input;
 use crate::output::print_json;
 use crate::texture_formats;
 use anyhow::{bail, Result};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::Path;
-use unity_io::{Bundle, Reader};
+use unity_io::Reader;
 
 const TEXTURE2D: i32 = 28;
 
 /// Run `unity formats` (JSON only).
 pub fn run(path: &Path) -> Result<()> {
-    let bundle = Bundle::open(path)?;
+    let input = Input::open(path)?;
+    let bundle = input.bundle()?;
     let mut hist: BTreeMap<(i64, i64, i64, i64), usize> = BTreeMap::new();
     let mut total = 0usize;
     let mut failures = Vec::new();
-    for (f, o) in all_objects(&bundle).filter(|(_, o)| o.class_id == TEXTURE2D) {
+    for (f, o) in all_objects(bundle).filter(|(_, o)| o.class_id == TEXTURE2D) {
         total += 1;
         // Everything the histogram needs comes before the pixel data; stop reading there.
         let read = (|| {

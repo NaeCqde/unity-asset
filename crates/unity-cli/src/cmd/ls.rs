@@ -1,33 +1,56 @@
 //! `unity ls`: list objects.
 
-use super::all_objects;
 use crate::classes;
+use crate::input::Input;
 use crate::output::print_json;
 use anyhow::Result;
 use serde_json::{json, Value};
 use std::path::Path;
-use unity_io::Bundle;
+use unity_io::Val;
 
 /// Run `unity ls`.
 pub fn run(path: &Path, class: Option<&str>, limit: Option<usize>, json: bool) -> Result<()> {
-    let bundle = Bundle::open(path)?;
-    let wanted = class.map(|c| classes::resolve(&bundle, c)).transpose()?;
+    let input = Input::open(path)?;
+    let wanted = class.map(|c| classes::resolve(&input, c)).transpose()?;
     let mut rows: Vec<Value> = Vec::new();
-    for (f, o) in all_objects(&bundle) {
-        if wanted.is_some_and(|w| w != o.class_id) {
-            continue;
+    match &input {
+        Input::Bundle { bundle, .. } => {
+            for (f, o) in super::all_objects(bundle) {
+                if wanted.is_some_and(|w| w != o.class_id) {
+                    continue;
+                }
+                if limit.is_some_and(|l| rows.len() >= l) {
+                    break;
+                }
+                rows.push(json!({
+                    "file": f.node_name(),
+                    "pathId": o.path_id,
+                    "classId": o.class_id,
+                    "class": f.class_name(o.class_id),
+                    "size": o.byte_size,
+                    "name": f.object_name(o),
+                }));
+            }
         }
-        if limit.is_some_and(|l| rows.len() >= l) {
-            break;
+        Input::Text { asset, .. } => {
+            let file = input.file_name();
+            for d in asset.documents() {
+                if wanted.is_some_and(|w| w != d.class_id()) {
+                    continue;
+                }
+                if limit.is_some_and(|l| rows.len() >= l) {
+                    break;
+                }
+                rows.push(json!({
+                    "file": file,
+                    "pathId": d.file_id(),
+                    "classId": d.class_id(),
+                    "class": d.type_name(),
+                    "size": d.to_text().len(),
+                    "name": object_name(d.val()),
+                }));
+            }
         }
-        rows.push(json!({
-            "file": f.node_name(),
-            "pathId": o.path_id,
-            "classId": o.class_id,
-            "class": f.class_name(o.class_id),
-            "size": o.byte_size,
-            "name": f.object_name(o),
-        }));
     }
     if json {
         return print_json(&json!({
@@ -48,4 +71,9 @@ pub fn run(path: &Path, class: Option<&str>, limit: Option<usize>, json: bool) -
     }
     println!("{} objects", rows.len());
     Ok(())
+}
+
+/// The object's `m_Name`, when it has one.
+fn object_name(val: &Val) -> Option<&str> {
+    val.get("m_Name").and_then(Val::as_str)
 }

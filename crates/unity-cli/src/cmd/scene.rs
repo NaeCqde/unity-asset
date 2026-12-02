@@ -1,12 +1,12 @@
 //! `unity scene`: the GameObject hierarchy with local TRS, world position and components.
 
+use crate::input::Input;
 use crate::output::print_json;
 use anyhow::Result;
 use serde_json::{json, Value};
 use std::fmt::Write;
 use std::path::Path;
-use unity_io::Bundle;
-use unity_model::scene::{Node, Scene};
+use unity_model::scene::{Node, Scene, TextObject};
 use unity_model::Resolver;
 
 fn node_json(scene: &Scene, i: usize) -> Value {
@@ -49,11 +49,30 @@ fn line(n: &Node, out: &mut String) {
     out.push('\n');
 }
 
+/// Build the scene of a bundle or of a text scene, with the same assembly code.
+fn scene_of(input: &Input) -> Result<Scene> {
+    match input {
+        Input::Bundle { bundle, .. } => Scene::build(&Resolver::new(bundle)),
+        Input::Text { asset, .. } => {
+            let objects = asset.scene_objects();
+            let refs: Vec<TextObject<'_>> = objects
+                .iter()
+                .map(|o| TextObject {
+                    class_id: o.class_id,
+                    file_id: o.file_id,
+                    class_name: &o.type_name,
+                    val: &o.val,
+                })
+                .collect();
+            Scene::from_objects(&refs)
+        }
+    }
+}
+
 /// Run `unity scene`.
 pub fn run(path: &Path, json: bool) -> Result<()> {
-    let bundle = Bundle::open(path)?;
-    let resolver = Resolver::new(&bundle);
-    let scene = Scene::build(&resolver)?;
+    let input = Input::open(path)?;
+    let scene = scene_of(&input)?;
     let hist = scene.depth_histogram();
     if json {
         return print_json(&json!({

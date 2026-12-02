@@ -1,10 +1,8 @@
-//! Scene graph, avatar rig and transform invariants on the sample bundles.
+//! Scene graph and transform invariants on the sample bundles.
 
 mod common;
 
-use unity_model::classes::avatar::Avatar;
 use unity_model::classes::ids;
-use unity_model::rig::resolve_humanoid;
 use unity_model::scene::Scene;
 use unity_model::Resolver;
 
@@ -137,31 +135,4 @@ fn components_resolve() {
     }
     assert_eq!((skinned, plain, animators), (13, 4, 1));
     assert!(monos > 0);
-}
-
-#[test]
-fn avatar_resolves_53_humanoid_bones() {
-    let bundle = common::open("sample_b.bundle");
-    let resolver = Resolver::new(&bundle);
-    let scene = Scene::build(&resolver).expect("scene");
-    let avatar_obj = resolver.of_class(ids::AVATAR);
-    assert_eq!(avatar_obj.len(), 1);
-    let avatar: Avatar = avatar_obj[0].typed().expect("avatar");
-    let animator = scene
-        .nodes
-        .iter()
-        .find_map(|n| {
-            scene
-                .animator(&resolver, n.index)
-                .expect("animator")
-                .map(|a| (n.index, a))
-        })
-        .expect("an animator");
-    assert_eq!(animator.1.avatar.path_id, avatar_obj[0].path_id());
-    let bound = resolve_humanoid(&avatar, &scene, Some(animator.0));
-    assert_eq!(bound.len(), 53);
-    let unresolved: Vec<_> = bound.iter().filter(|b| b.node.is_none()).collect();
-    assert!(unresolved.is_empty(), "unresolved: {unresolved:?}");
-    let hips = bound.iter().find(|b| b.human_name == "Hips").expect("Hips");
-    assert_eq!(scene.nodes[hips.node.expect("node")].name, "Hips");
 }

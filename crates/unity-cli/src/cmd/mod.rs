@@ -1,7 +1,6 @@
 //! One module per subcommand.
 
 pub mod anims;
-pub mod avatar;
 pub mod bundle_write;
 pub mod extract;
 pub mod formats;
@@ -10,7 +9,6 @@ pub mod ls;
 pub mod materials;
 pub mod meshes;
 pub mod objects;
-pub mod package;
 pub mod peek;
 pub mod retarget;
 pub mod retarget_check;

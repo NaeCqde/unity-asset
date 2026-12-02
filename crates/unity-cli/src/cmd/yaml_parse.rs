@@ -4,7 +4,8 @@ use crate::output::print_json;
 use anyhow::{Context, Result};
 use serde_json::{json, Map, Value};
 use std::path::Path;
-use unity_yaml::{Node, UnityDocument};
+use unity_asset::{Loss, TextAsset};
+use unity_yaml::Node;
 
 fn node_json(n: &Node) -> Value {
     match n {
@@ -30,49 +31,75 @@ fn node_json(n: &Node) -> Value {
     }
 }
 
-fn doc_json(d: &UnityDocument, fields: bool) -> Value {
-    let mut v = json!({
-        "classId": d.class_id,
-        "fileId": d.file_id,
-        "type": d.r#type,
-        "stripped": d.stripped,
-        "fields": d.body.as_map().map_or(0, |m| m.len()),
-    });
-    if fields {
-        v["body"] = node_json(&d.body);
-    }
-    v
+/// Documents as JSON; `path` and `asset` supply the file name and the round-trip report.
+fn to_json(path: &Path, asset: &TextAsset) -> Value {
+    let list: Vec<Value> = asset
+        .documents()
+        .iter()
+        .map(|d| {
+            let body = d.to_document().body;
+            let mut v = json!({
+                "classId": d.class_id(),
+                "fileId": d.file_id(),
+                "type": d.type_name(),
+                "stripped": d.stripped(),
+                "fields": body.as_map().map_or(0, |m| m.len()),
+                "lossless": d.is_lossless(),
+                "losses": Loss::of(d).map_or_else(Vec::new, |l| {
+                    l.differences
+                        .iter()
+                        .map(|x| json!({ "line": x.line, "unity": x.unity, "ours": x.ours }))
+                        .collect()
+                }),
+            });
+            v["body"] = node_json(&body);
+            v
+        })
+        .collect();
+    let emitter = asset.emitter_fidelity();
+    json!({
+        "file": path.display().to_string(),
+        "documents": list,
+        "plain": asset.is_plain(),
+        "byteIdentical": asset.fidelity().byte_identical,
+        "emitterIdentical": emitter.byte_identical,
+        "emitterDifferences": emitter
+            .differences
+            .iter()
+            .map(|d| json!({ "line": d.line, "unity": d.unity, "ours": d.ours }))
+            .collect::<Vec<Value>>(),
+    })
 }
 
 /// Run `unity yaml-parse`.
 pub fn run(path: &Path, json: bool) -> Result<()> {
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    let docs = unity_yaml::parse(&text).with_context(|| path.display().to_string())?;
-    let identical = unity_yaml::to_string(&docs) == text;
+    let asset = TextAsset::read(path).with_context(|| path.display().to_string())?;
     if json {
-        let list: Vec<Value> = docs.iter().map(|d| doc_json(d, true)).collect();
-        print_json(&json!({
-            "file": path.display().to_string(),
-            "documents": list,
-            "byteIdentical": identical,
-        }))
-    } else {
-        println!(
-            "{}: {} document(s), byte-identical re-emit: {identical}",
-            path.display(),
-            docs.len()
-        );
-        for d in &docs {
-            let stripped = if d.stripped { " stripped" } else { "" };
-            println!(
-                "  !u!{:<5} &{:<22} {:<28} {} field(s){stripped}",
-                d.class_id,
-                d.file_id,
-                d.r#type,
-                d.body.as_map().map_or(0, |m| m.len())
-            );
-        }
-        Ok(())
+        return print_json(&to_json(path, &asset));
     }
+    let fidelity = asset.fidelity();
+    println!(
+        "{}: {} document(s), {}; byte-identical round trip: {}",
+        path.display(),
+        asset.documents().len(),
+        if asset.is_plain() { "plain" } else { "objects" },
+        fidelity.byte_identical
+    );
+    if !fidelity.byte_identical {
+        for d in &fidelity.differences {
+            println!("  line {}: unity {:?} ours {:?}", d.line, d.unity, d.ours);
+        }
+    }
+    for d in asset.documents() {
+        let stripped = if d.stripped() { " stripped" } else { "" };
+        let lossy = if d.is_lossless() { "" } else { " (lossy)" };
+        println!(
+            "  !u!{:<5} &{:<22} {:<28} {} field(s){stripped}{lossy}",
+            d.class_id(),
+            d.file_id(),
+            d.type_name(),
+            d.to_document().body.as_map().map_or(0, |m| m.len())
+        );
+    }
+    Ok(())
 }

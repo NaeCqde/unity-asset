@@ -14,12 +14,41 @@ Decisions taken with the user:
 
 ## Part 1 — text assets are first class
 
-Today every CLI command takes a bundle (`unity scene <bundle>`). After this change the input is
+**Status: done** (2026-12-03). What shipped, and where it differs from the sketch below:
+
+* Crate `unity-asset` with `TextAsset::read/write`, `TextDocument { class_id, file_id,
+  type_name, val, source }`, `TextAsset::scene_objects()` and
+  `unity_model::scene::Scene::from_objects` (the shared assembly, in `unity-model`;
+  `TextAsset::scene_objects()` yields the `TextObject`s, `m_TagString` -> `m_Tag` included).
+  Names are `TextAsset` / `TextDocument` rather than `Asset` / `AssetDocument`, to say that
+  this is Unity's YAML text form of the same objects a bundle holds.
+* The round trip is **byte-identical** for every Unity-written file, including scenes whose
+  flow collections the emitter would wrap differently: a document keeps the chunk of text it
+  came from (`src/split.rs`, `Split::join() == input`) and echoes it while untouched.
+  `TextAsset::fidelity()` is the gate; `losses()` reports what the field tree cannot spell
+  back (`bool` vs `int`, `f32` vs `f64`, byte blobs, `PPtr` vs struct, tags, `stripped`).
+* Extensions: the table below, plus `.physicMaterial`, `.renderTexture` and `.meta` (importer
+  metadata, kept verbatim), `.ab` as a bundle, and a `%YAML` sniff for anything else.
+* Bundle-only commands stay bundle-only: `bundle-write`, `bundle-roundtrip`, `extract`,
+  `retarget`, `retarget-check`, `package*`, `avatar`, `meshes`, `textures`, `formats`.
+  These commands still exist and are unchanged for a bundle (they belong to the VRChat side and
+  move with Part 2); no `avatars`/`format-check` command was ever added, so `avatars` is not a
+  gap in this change.
+* Unity 2022.3.22f1 acceptance (batchmode, `urs-v2022`, scratch `Assets/unity-rs-check/`,
+  removed afterwards): a crate-written `.prefab` (6 objects, 4 bones) and `.unity` scene (3
+  roots, 10 objects, 2 MeshRenderers, 1 light) import with 0 errors / 0 warnings, load with
+  values intact, and Unity's own rewrite of the imported scene is byte-identical to the
+  crate's file (the prefab's rewrite differs in two lines only: Unity renames the root
+  GameObject to the asset file name, as it does for its own prefabs).
+* No `unity prefab` command was added: `unity scene` already accepts a `.prefab` (the same
+  hierarchy view a bundle gets), so a new verb would only duplicate it.
+
+Original sketch. Today every CLI command takes a bundle (`unity scene <bundle>`). After this change the input is
 whichever the path points at:
 
 ```
 unity scene   Assets/World/MyWorld.unity
-unity prefab  Assets/Avatar/Avatar.prefab
+unity scene   Assets/Avatar/Avatar.prefab      # a prefab is a hierarchy too
 unity yaml    Assets/Avatar/Avatar.mat --json
 unity scene   some/bundle.vrca          # still works
 ```
@@ -28,8 +57,9 @@ Extension → reader:
 
 | extension | reader |
 |---|---|
-| `.unity` `.prefab` `.asset` `.mat` `.anim` `.controller` `.mask` `.overrideController` | new `unity-asset` crate (Unity text YAML) |
-| `.unity3d` `.bundle` `.vrca` `.bytes` | `unity-io` (UnityFS) |
+| `.unity` `.prefab` `.asset` `.mat` `.anim` `.controller` `.mask` `.overrideController` `.physicMaterial` `.renderTexture` `.meta` | `unity-asset` crate (Unity text YAML) |
+| `.unity3d` `.bundle` `.vrca` `.bytes` `.ab` | `unity-io` (UnityFS) |
+| anything else | text when the file starts with `%YAML`, else `unity-io` |
 
 ### New crate `unity-asset`
 
@@ -54,8 +84,10 @@ that takes the ordered `Vec<Val>` of a text scene (the same shape `unity-asset` 
 ### CLI
 
 Detect by extension in one place (`unity-cli/src/input.rs`): return an enum
-`Input::Bundle(Bundle) | Input::Asset(Asset)` plus a small adapter that exposes the object
-iteration both readers need. Every existing command keeps its flags and output format.
+`Input::Bundle { .. } | Input::Text { .. }` plus a small adapter that exposes the object
+iteration both readers need (`Input::objects()` -> `(class_id, path_id, class_name, &Val)`).
+Every existing command keeps its flags and output format. Done for `info`, `ls`, `peek`,
+`tree`, `objects`, `yaml`, `yaml-parse`, `materials`, `anims`, `scene`, `prefab`, `usage`.
 
 ## Part 2 — split the avatar/VRChat pipeline out
 
@@ -73,8 +105,11 @@ vrchat CLI.
 
 ## Order of work
 
-1. Wait for the `unity-retarget` implementation to land (it edits `Cargo.toml` and `unity-cli`).
-2. `unity-asset` + extension detection + scene-from-text (core).
-3. Cut `unity-export`, `rig`, `avatar` CLI into `/Volumes/D/work/vrchat-rs`; keep core green.
-4. Remove the product-specific modules from `unity-codec` (see the notes
-   `notes.md`): keep only `dxbc/` and `mesh.rs`.
+1. ~~Wait for the `unity-retarget` implementation to land~~ (done).
+2. ~~`unity-asset` + extension detection + scene-from-text (core)~~ (done, see Part 1).
+3. ~~Cut `unity-export`, `rig`, `avatar` CLI into `/Volumes/D/work/vrchat-rs`; keep core green.~~
+   (done: `vrchat-rs` has `crates/unity-rig`, `crates/unity-export`, `crates/vrchat-cli` with the
+   `vrchat` binary: `avatar`, `package`, `package-read`, `package-unpack`. Core no longer
+   references `unity-export`; `unity-model::rig` is gone, `classes::avatar::Avatar` stays.)
+4. ~~Remove the product-specific modules from `unity-codec`~~ (done: only `dxbc/` and
+   `mesh.rs` remain).

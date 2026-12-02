@@ -7,7 +7,6 @@
 //! * [`math`] and [`types`]: vectors, quaternions, matrices, `PPtr`.
 //! * [`object`]: [`object::Resolver`] resolves `PPtr`s against a bundle.
 //! * [`classes`]: typed classes with a faithful `from_val` / `to_val` round trip.
-//! * [`rig`]: avatar bone names → scene nodes.
 //! * [`scene`]: the GameObject/Transform hierarchy with local and world matrices.
 //! * [`export`]: meshes, textures and materials as neutral JSON, OBJ/MTL and PNG.
 
@@ -17,7 +16,6 @@ pub mod fields;
 pub mod hash;
 pub mod math;
 pub mod object;
-pub mod rig;
 pub mod scene;
 pub mod types;
 

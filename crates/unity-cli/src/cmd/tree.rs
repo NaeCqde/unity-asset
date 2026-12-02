@@ -1,16 +1,18 @@
 //! `unity tree`: print the type tree of one class.
 
 use crate::classes;
+use crate::input::Input;
 use crate::output::print_json;
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
 use std::path::Path;
-use unity_io::{Bundle, TypeTree};
+use unity_io::TypeTree;
 
 /// Run `unity tree`.
 pub fn run(path: &Path, class: &str, index: usize, json: bool) -> Result<()> {
-    let bundle = Bundle::open(path)?;
-    let id = classes::resolve(&bundle, class)?;
+    let input = Input::open(path)?;
+    let bundle = input.bundle()?;
+    let id = classes::resolve(&input, class)?;
     let variants: Vec<&TypeTree> = bundle
         .files()
         .iter()
