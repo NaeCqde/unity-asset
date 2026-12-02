@@ -39,16 +39,21 @@
 //! file whose flow-collection wrapping the emitter spells differently
 //! ([`TextAsset::emitter_fidelity`] reports those cases). A document edited through
 //! [`TextDocument::val_mut`] is written from its field tree instead, which is where the
-//! spelling differences above can appear.
+//! spelling differences above can appear, unless the edit kept the parsed nodes
+//! ([`TextDocument::set_document`], what `unity set` does): then only the edited line differs.
 
 mod asset;
 mod document;
 mod fidelity;
+mod kind;
+mod path;
 mod scene;
 mod split;
 
 pub use asset::TextAsset;
 pub use document::{write_document, TextDocument};
 pub use fidelity::{Difference, Fidelity, Loss};
+pub use kind::Kind;
+pub use path::{lookup, lookup_mut, node_get, node_set, paths_of, FieldPath, LookupError, Step};
 pub use scene::{scene_val, tag_index, SceneObject};
 pub use split::{split, Split};

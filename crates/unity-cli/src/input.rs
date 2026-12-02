@@ -148,10 +148,35 @@ impl Input {
         }
     }
 
+    /// The text asset, or the reason this input cannot answer a text-only question.
+    pub fn asset(&self) -> Result<&TextAsset> {
+        match self {
+            Input::Text { asset, .. } => Ok(asset),
+            Input::Bundle { .. } => Err(bundle_refusal(self.path())),
+        }
+    }
+
+    /// The text asset, owned, for a command that writes it back.
+    pub fn into_asset(self) -> Result<(PathBuf, TextAsset)> {
+        match self {
+            Input::Text { path, asset } => Ok((path, asset)),
+            Input::Bundle { path, .. } => Err(bundle_refusal(&path)),
+        }
+    }
+
     /// The input's file name (`node_name` for a bundle stays available through [`Input::bundle`]).
     pub fn file_name(&self) -> String {
         file_name(self.path())
     }
+}
+
+/// Why a bundle cannot answer a text-only question (the mirror of [`Input::bundle`]).
+fn bundle_refusal(path: &Path) -> anyhow::Error {
+    anyhow::anyhow!(
+        "{} is a UnityFS bundle: it has no text documents, fields or field paths \
+         (a bundle cannot answer this); pass the .prefab/.asset/.unity text asset instead",
+        path.display()
+    )
 }
 
 /// The file name of `path` (the whole path when it has none).

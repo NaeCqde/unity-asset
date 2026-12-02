@@ -242,6 +242,75 @@ pub enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Print one field of one text document and the kind of value it holds.
+    Get {
+        /// The bundle or Unity project text asset (decided by extension).
+        file: PathBuf,
+        /// The document's path id (the `&<id>` of its marker).
+        #[arg(long)]
+        path_id: Option<i64>,
+        /// The document's class, when the path id alone does not decide.
+        #[arg(long)]
+        class: Option<String>,
+        /// The field path, e.g. `m_Name`, `m_Children.2`, `m_Floats`.
+        #[arg(long)]
+        field: String,
+        /// Print one JSON document.
+        #[arg(long)]
+        json: bool,
+    },
+    /// List the field paths of a text document (what can be read and set).
+    Paths {
+        /// The bundle or Unity project text asset (decided by extension).
+        file: PathBuf,
+        /// One document; every document when omitted.
+        #[arg(long)]
+        path_id: Option<i64>,
+        /// Only documents of this class (id or name).
+        #[arg(long)]
+        class: Option<String>,
+        /// Stop descending after this many steps.
+        #[arg(long)]
+        max_depth: Option<usize>,
+        /// Print one JSON document.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Replace one field of one text document and write the file back.
+    ///
+    /// Only the edited document is re-emitted; every other document of the file is
+    /// written back byte for byte as it was read.
+    Set {
+        /// The bundle or Unity project text asset (decided by extension).
+        file: PathBuf,
+        /// The document's path id (the `&<id>` of its marker).
+        #[arg(long)]
+        path_id: Option<i64>,
+        /// The document's class, when the path id alone does not decide.
+        #[arg(long)]
+        class: Option<String>,
+        /// The field path to replace.
+        #[arg(long)]
+        field: String,
+        /// The new value, as text (a flow literal for a struct or an array).
+        #[arg(long)]
+        value: String,
+        /// How to read the value: auto (keep the field's kind), int, float, string, bool.
+        #[arg(long, default_value = "auto")]
+        kind: String,
+        /// Write the result to a new file.
+        #[arg(long, conflicts_with = "in_place")]
+        out: Option<PathBuf>,
+        /// Write the result over the input file.
+        #[arg(long)]
+        in_place: bool,
+        /// Overwrite an existing --out file.
+        #[arg(long)]
+        force: bool,
+        /// Print one JSON document.
+        #[arg(long)]
+        json: bool,
+    },
     /// Parse a Unity text asset (.asset/.prefab/.anim/...) and list or dump its documents.
     YamlParse {
         /// The YAML asset.
