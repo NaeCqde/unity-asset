@@ -104,6 +104,36 @@ mod tests {
         assert!(m.get("C").is_none());
     }
 
+    /// A map given on the command line is layered over the shipped one: a name it spells
+    /// wins, and the names it does not mention keep the shipped GUID.
+    #[test]
+    fn extends_over_the_shipped_table() {
+        let mut table = RefMap::bundled_shaders().unwrap();
+        let name = ".poiyomi/Old Versions/9.3/Poiyomi Toon";
+        let shipped = table
+            .get(name)
+            .expect("the shipped table names a Poiyomi Toon shader")
+            .guid
+            .as_str()
+            .to_owned();
+        let guid = "ffffffffffffffffffffffffffffffff";
+        table.extend(
+            RefMap::from_json(
+                &format!(
+                    r#"{{".poiyomi/Old Versions/9.3/Poiyomi Toon": "{guid}", "Mine": "{G}"}}"#
+                ),
+                4_800_000,
+            )
+            .unwrap(),
+        );
+        let mine = table.get(name).unwrap();
+        assert_eq!(mine.guid.as_str(), guid);
+        assert_ne!(mine.guid.as_str(), shipped);
+        assert_eq!(table.get("Mine").unwrap().guid.as_str(), G);
+        // Everything else the crate ships is still there.
+        assert!(table.len() > 100);
+    }
+
     #[test]
     fn rejects_bad_input() {
         assert!(RefMap::from_json("[]", 1).is_err());

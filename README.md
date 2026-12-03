@@ -64,7 +64,7 @@ Unity のアセットバンドル(UnityFS)と Unity プロジェクトのテキ�
 | `unity formats <BUNDLE>` | `Texture2D` の幅・高さ・形式・ミップ数のヒストグラム(常に JSON) |
 | `unity objects <BUNDLE> --out <DIR>` | クラスごとに `objects.json` |
 | `unity extract <BUNDLE> --out <DIR>` | SerializedFile のノードとリソースノードを、マニフェストと一緒に書き出す |
-| `unity package <BUNDLE>` | バンドルを `.unitypackage` に戻す。`--out` で出力先、`--assets-dir` でプロジェクトツリーも書く |
+| `unity package <BUNDLE>` | バンドルを `.unitypackage` に戻す。`--out` で出力先、`--assets-dir` でプロジェクトツリーも書く。`--shader-map` / `--script-map` は同梱の表に合成する(同じ名前は指定した方が勝つ) |
 | `unity bundle write <IN> <OUT>` | 読み直して再シリアライズし、再圧縮する。ノード表とハッシュを表示 |
 | `unity bundle roundtrip <BUNDLE>` | 書いて読み直し、ノードとオブジェクトが一致するか報告 |
 | `unity retarget <IN> <OUT> --to <V>` | 別の Unity バージョンに変換する |
