@@ -1,0 +1,21 @@
+[package]
+name = "unity-extract"
+description = "Turn a UnityFS bundle into a .unitypackage: prefabs, materials, textures, clips, meshes, with GUID wiring"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["fs"] }
+unity-io = { path = "../unity-io" }
+unity-model = { path = "../unity-model" }
+unity-package = { path = "../unity-package" }
+unity-textures = { path = "../unity-textures" }
+unity-yaml = { path = "../unity-yaml" }
+unity-yaml-bridge = { path = "../unity-yaml-bridge" }
+
+[dev-dependencies]
+png.workspace = true
