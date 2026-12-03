@@ -499,6 +499,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "unity-extract"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "png",
+ "serde_json",
+ "tokio",
+ "unity-io",
+ "unity-model",
+ "unity-package",
+ "unity-textures",
+ "unity-yaml",
+ "unity-yaml-bridge",
+]
+
+[[package]]
 name = "unity-io"
 version = "0.1.0"
 dependencies = [
@@ -537,6 +553,14 @@ dependencies = [
  "serde_json",
  "tokio",
  "unity-io",
+]
+
+[[package]]
+name = "unity-rig"
+version = "0.1.0"
+dependencies = [
+ "unity-io",
+ "unity-model",
 ]
 
 [[package]]

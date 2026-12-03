@@ -43,7 +43,11 @@ Unity のアセットバンドル(UnityFS)と Unity プロジェクトのテキ�
 | `unity-package` | `.unitypackage` の読み書き。tar も gzip も自前で扱います |
 | `unity-codec` | DXBC シェーダバイトコードとメッシュバッファの補助 |
 | `unity-retarget` | 2019.4 と 2022.3 の相互変換、および一致検査 |
+| `unity-rig` | humanoid のボーン名と `m_TOS` をシーングラフのノードに解決する |
+| `unity-extract` | バンドルを `.unitypackage` に書き出す(プレハブ、マテリアル、テクスチャ、クリップ、メッシュ、GUID の配線) |
 | `unity-cli` | `unity` バイナリ |
+
+`unity-rig` と `unity-extract` は `vrchat-rs` から移ってきたもの(旧 `unity-export`)で、`unity-cli` はまだこれらを使いません。`vrchat` は `unity-extract` を feature `extract` で読みます。
 
 `unity-io` は純粋なパーサのままです。テクスチャのデコーダにも、特定の製品を知るコードにも依存しません。クラスの意味を知るのは `unity-model` から上です。
 
