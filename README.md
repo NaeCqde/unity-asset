@@ -1,4 +1,4 @@
-# unity-rs
+# unity-asset
 
 [English](README.en.md) | 日本語
 
@@ -47,9 +47,9 @@ Unity のアセットバンドル(UnityFS)と Unity プロジェクトのテキ�
 | `unity-restore` | バンドルを `.unitypackage` に書き出す(プレハブ、マテリアル、テクスチャ、クリップ、メッシュ、GUID の配線)。API は feature `export` の後ろにあり、既定では無効 |
 | `unity-cli` | `unity` バイナリ |
 
-`unity-rig` と `unity-restore` は `vrchat-rs` から移ってきたものです(旧 `unity-export` → `unity-extract`)。`unity-restore` の API は feature `export`(ほかに `json`、`trivial`、`tables`)の後ろにあり、既定では無効です。`unity` と `vrchat` は `features = ["export"]` 付きで読むので、どちらのバイナリでも `package` / `restore` が使えます。
+`unity-rig` と `unity-restore` は `vrchat-toolkit` から移ってきたものです(旧 `unity-export` → `unity-extract`)。`unity-restore` の API は feature `export`(ほかに `json`、`trivial`、`tables`)の後ろにあり、既定では無効です。`unity` と `vrchat` は `features = ["export"]` 付きで読むので、どちらのバイナリでも `package` / `restore` が使えます。
 
-`unity-restore` が使う対応表はリポジトリ直下の `data/` にあります(`shader-map.json` 299 件、`script-map.json` 35 件)。VRChat 固有の行はここには置かず、`vrchat-rs` の `data/` にあります(`vrchat-restore` が重ねます)。
+`unity-restore` が使う対応表はリポジトリ直下の `data/` にあります(`shader-map.json` 299 件、`script-map.json` 35 件)。VRChat 固有の行はここには置かず、`vrchat-toolkit` の `data/` にあります(`vrchat-restore` が重ねます)。
 
 `unity-io` は純粋なパーサのままです。テクスチャのデコーダにも、特定の製品を知るコードにも依存しません。クラスの意味を知るのは `unity-model` から上です。
 

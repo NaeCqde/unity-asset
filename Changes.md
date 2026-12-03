@@ -3,14 +3,15 @@
 ## 未リリース
 
 - 対応表を `crates/unity-restore/data/` からリポジトリ直下の `data/` へ移した(`shader-map.json` 316→299 件、`script-map.json` 72→35 件)
-- VRChat 固有の行(`VRChat/*` のシェーダ 17 件、VRChat SDK のスクリプト 37 件)は `vrchat-rs` の `data/` へ移し、`unity-restore` からは外した。`vrchat` CLI は `vrchat-restore` が重ねて読む
+- VRChat 固有の行(`VRChat/*` のシェーダ 17 件、VRChat SDK のスクリプト 37 件)は `vrchat-toolkit` の `data/` へ移し、`unity-restore` からは外した。`vrchat` CLI は `vrchat-restore` が重ねて読む
+- リポジトリ名の変更(`unity-rs` → `unity-asset`)を文書と CI に反映した。CI の成果物の名前を `unity-<platform>` に揃えた(リリースのアセット名と同じ)
 
 
 最新リリースの変更点です。リリースのたびにこのファイルを書き直すので、過去の履歴は積みません。
 
 ## 追加
-- `unity-restore`(旧 `unity-export`)を `vrchat-rs` から移しました。バンドルを `.unitypackage` に戻すクレートで、API は feature `export` の後ろ(既定は無効)にあります。
-- `unity-rig` を `vrchat-rs` から移しました。
+- `unity-restore`(旧 `unity-export`)を `vrchat-toolkit` から移しました。バンドルを `.unitypackage` に戻すクレートで、API は feature `export` の後ろ(既定は無効)にあります。
+- `unity-rig` を `vrchat-toolkit` から移しました。
 - `unity package` を追加しました。`unity-restore` を `features = ["export"]` で読み、`--assets-dir` を付けるとプロジェクトツリー(`Assets/...` と `.meta`)も書きます。
 - テキストアセット(`.unity` `.prefab` `.asset` `.mat` `.anim` ほか)を第一級の入力として扱う `unity-asset` を追加しました。
 - `unity get` / `unity paths` / `unity set` を追加し、1 つの文書の 1 つのフィールドを読み書きできるようにしました。

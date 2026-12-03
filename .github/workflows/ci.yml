@@ -101,14 +101,14 @@ jobs:
               shell: bash
               run: |
                   mkdir out
-                  asset="unity-rs-${{ matrix.platform.os-name }}"
+                  asset="unity-${{ matrix.platform.os-name }}"
                   exe="target/release/${{ matrix.platform.executable }}"
                   case "$exe" in *.exe) asset="$asset.exe" ;; esac
                   cp "$exe" "out/$asset"
                   (cd out && { sha256sum "$asset" 2>/dev/null || shasum -a 256 "$asset"; } > "$asset.sha256")
             - uses: actions/upload-artifact@v4
               with:
-                  name: unity-rs-${{ matrix.platform.os-name }}
+                  name: unity-${{ matrix.platform.os-name }}
                   path: out/*
                   if-no-files-found: error
                   retention-days: 1
