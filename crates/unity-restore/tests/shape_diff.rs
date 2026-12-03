@@ -6,8 +6,8 @@
 //! one matches anything), flow mappings (`{fileID: ...}`) and scalars are leaves.
 
 use std::fs;
-use unity_restore::{export, Options};
 use unity_io::Bundle;
+use unity_restore::{export, Options};
 use unity_yaml::{Node, UnityDocument};
 
 const SAMPLE_B: &str = "/tmp/sm4task/sample_b.bundle";
