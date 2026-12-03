@@ -3,12 +3,12 @@
 //! End-to-end checks of the exporter on the sample bundles (skipped when they are missing).
 
 use std::collections::{BTreeMap, BTreeSet};
-use unity_restore::{export, Exported, Options};
 use unity_io::Bundle;
 use unity_model::classes::texture::Texture2D;
 use unity_model::export::texture::decode_image;
 use unity_model::Resolver;
 use unity_package::{Guid, Importer, Package};
+use unity_restore::{export, Exported, Options};
 use unity_yaml::Node;
 
 const SAMPLE_B: &str = "/tmp/sm4task/sample_b.bundle";

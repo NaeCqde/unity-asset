@@ -485,6 +485,8 @@ dependencies = [
  "unity-asset",
  "unity-io",
  "unity-model",
+ "unity-package",
+ "unity-restore",
  "unity-retarget",
  "unity-yaml",
  "unity-yaml-bridge",
