@@ -108,10 +108,14 @@ impl Table {
             if i > 0 {
                 out.push(',');
             }
+            // Both the name and the GUID come from files the caller may not control (a
+            // `.meta` inside a downloaded `.unitypackage` or `.zip`), so they are JSON-escaped
+            // rather than pasted in: a GUID containing a quote must not be able to add keys.
             let key = serde_json::to_string(name).unwrap_or_default();
+            let guid = serde_json::to_string(&row.guid).unwrap_or_default();
             out.push_str(&format!(
-                "\n  {key}: {{\"guid\": \"{}\", \"fileID\": {}}}",
-                row.guid, row.file_id
+                "\n  {key}: {{\"guid\": {guid}, \"fileID\": {}}}",
+                row.file_id
             ));
         }
         if !rows.is_empty() {
@@ -336,11 +340,15 @@ fn scan_package(bytes: &[u8], label: &str, table: &mut Table, scanned: &mut Scan
 
 /// Read a `.zip`: every `.shader` / `.cs` entry, with `X.meta` beside it.
 fn scan_zip(path: &Path, table: &mut Table, scanned: &mut Scanned) -> Result<()> {
+    /// The most a zip may expand to while being scanned. Shaders, scripts and their metas are
+    /// small; a header claiming terabytes (a zip bomb) would otherwise be read into memory.
+    const MAX_SCAN_BYTES: u64 = 256 * 1024 * 1024;
     let file = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
     let mut archive =
         zip::ZipArchive::new(file).with_context(|| format!("reading {}", path.display()))?;
     let mut assets: Vec<(String, Vec<u8>)> = Vec::new();
     let mut metas: BTreeMap<String, String> = BTreeMap::new();
+    let mut read_total: u64 = 0;
     for i in 0..archive.len() {
         let mut entry = archive
             .by_index(i)
@@ -359,8 +367,19 @@ fn scan_zip(path: &Path, table: &mut Table, scanned: &mut Scanned) -> Result<()>
             continue;
         }
         let mut buf = Vec::new();
-        if entry.read_to_end(&mut buf).is_err() {
+        // Read at most one byte past the budget, so an oversized entry is noticed rather than
+        // silently truncated (which would hide a bomb).
+        let limit = MAX_SCAN_BYTES.saturating_sub(read_total) + 1;
+        if entry.by_ref().take(limit).read_to_end(&mut buf).is_err() {
             continue;
+        }
+        read_total += buf.len() as u64;
+        if read_total > MAX_SCAN_BYTES {
+            bail!(
+                "{}: the entries to read expand past {} MiB; refusing to unpack that much",
+                path.display(),
+                MAX_SCAN_BYTES / (1024 * 1024)
+            );
         }
         if lower.ends_with(".meta") {
             if let Ok(text) = String::from_utf8(buf) {
@@ -554,5 +573,27 @@ mod tests {
         assert_eq!(table.scripts.len(), 1);
         assert_eq!(table.scripts["N.C"].guid, "a");
         assert_eq!(table.conflicts, 1);
+    }
+
+    /// A GUID or name taken from an untrusted `.meta` must not be able to break the map's JSON
+    /// (or add rows of its own); it has to come back as the same string.
+    #[test]
+    fn escapes_names_and_guids_from_untrusted_metas() {
+        let mut table = Table::default();
+        let guid = "x\", \"Injected\": {\"guid\": \"y".to_owned();
+        table.insert(
+            "Bad\"Name".into(),
+            Row {
+                guid: guid.clone(),
+                file_id: SHADER_FILE_ID,
+            },
+            true,
+        );
+        let text = Table::to_text(&table.shaders);
+        let doc: Value = serde_json::from_str(&text).expect("the map must stay valid JSON");
+        let obj = doc.as_object().unwrap();
+        assert_eq!(obj.len(), 1);
+        let row = obj["Bad\"Name"].as_object().unwrap();
+        assert_eq!(row["guid"].as_str(), Some(guid.as_str()));
     }
 }
