@@ -181,7 +181,7 @@ bundle.write("out.bundle", &unity_io::WriteOptions::like(&bundle))?;
 | `.unity3d .bundle .vrca .bytes .ab` | バンドル（`unity-io`） |
 | それ以外 | ファイルが `%YAML` で始まればテキストアセット、そうでなければバンドル |
 
-テキストアセットは Unity の元々の入力形式であり、現在は主要な形式でもある。同じ `unity ls / peek / objects / tree / yaml / yaml parse / materials / anims / info / scene` コマンドが、`.unity`、`.prefab`、`.asset`、`.mat`、`.anim`、`.controller`、`.mask`、`.meta` またはバンドルのノードに対して、同じフラグと 同じ JSON 形状で答える（バンドルが `PPtr` を通じて解決する名前だけはテキストでは `null` のままである。テキストアセットは同じファイル内のオブジェクトではなく、他の*ファイル*を参照するからだ）。`.prefab` を名指しすることは、`unity scene` がバンドルの prefab 階層に対して行うことと同じなので、prefab に別のコマンドは要らない。`bundle write`、`bundle roundtrip`、`extract`、`retarget`、`retarget check`、`package*`、`avatar`、`meshes`、`textures`、`formats` はバンドルを必要とし、テキストアセットはそう述べるエラーで拒否する。
+テキストアセットは Unity の元々の入力形式であり、現在は主要な形式でもある。同じ `unity ls / peek / objects / tree / yaml / yaml parse / materials / anims / info / scene` コマンドが、`.unity`、`.prefab`、`.asset`、`.mat`、`.anim`、`.controller`、`.mask`、`.meta` またはバンドルのノードに対して、同じフラグと同じ JSON 形状で答える（バンドルが `PPtr` を通じて解決する名前だけはテキストでは `null` のままである。テキストアセットは同じファイル内のオブジェクトではなく、他の*ファイル*を参照するからだ）。`.prefab` を名指しすることは、`unity scene` がバンドルの prefab 階層に対して行うことと同じなので、prefab に別のコマンドは要らない。`bundle write`、`bundle roundtrip`、`extract`、`retarget`、`retarget check`、`package*`、`avatar`、`meshes`、`textures`、`formats` はバンドルを必要とし、テキストアセットはそう述べるエラーで拒否する。
 
 すべてのコマンドは `--json` を受け取り、そうでなければコンパクトな人間向け形式を出力する。どのストリームが何を運ぶか、および終了コードについては下の **出力契約** を参照。`--strict` は末尾のバイト列（型ツリーがオブジェクトのサイズより少なくしか消費しなかった場合）とレイアウトの問題もエラーにする。
 
