@@ -550,7 +550,6 @@ dependencies = [
  "unity-asset-retarget",
  "unity-asset-yaml",
  "unity-asset-yaml-bridge",
- "zip",
 ]
 
 [[package]]
@@ -606,6 +605,7 @@ dependencies = [
  "unity-asset-textures",
  "unity-asset-yaml",
  "unity-asset-yaml-bridge",
+ "zip",
 ]
 
 [[package]]

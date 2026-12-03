@@ -22,5 +22,4 @@ unity-asset-yaml = { path = "../unity-asset-yaml" }
 unity-asset-yaml-bridge = { path = "../unity-asset-yaml-bridge" }
 unity-asset-retarget = { path = "../unity-asset-retarget" }
 unity-asset-package = { path = "../unity-asset-package" }
-unity-asset-restore = { path = "../unity-asset-restore", features = ["export"] }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+unity-asset-restore = { path = "../unity-asset-restore", features = ["export", "zip"] }

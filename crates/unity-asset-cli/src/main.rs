@@ -81,11 +81,21 @@ async fn run(cmd: Cmd, json: bool) -> Result<ExitCode> {
             shader_map,
             script_map,
         } => {
+            let bases = cmd::map::bases(shader_map.as_deref(), script_map.as_deref())?;
+            let mut paths = Vec::new();
+            let mut stdin_package = None;
+            for input in &inputs {
+                if input.as_os_str() == "-" {
+                    stdin_package = Some(input::bytes_async(input).await?);
+                } else {
+                    paths.push(input.clone());
+                }
+            }
             cmd::map::run(
-                &inputs,
+                &paths,
                 out.as_deref(),
-                shader_map.as_deref(),
-                script_map.as_deref(),
+                bases,
+                stdin_package.as_deref(),
                 json,
             )
             .await?

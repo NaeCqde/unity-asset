@@ -81,7 +81,7 @@ Unity のアセットバンドル(UnityFS)と Unity プロジェクトのテキ�
 | `unity-asset get <FILE> --field <P>` | 1 つのフィールドの値と種類 |
 | `unity-asset paths <FILE>` | テキスト文書のフィールドパスの一覧(読める場所と書ける場所) |
 | `unity-asset set <FILE> --field <P> --value <V>` | 1 つのフィールドを置き換えて書き戻す |
-| `unity-asset map <INPUTS>...` | フォルダ(エディタで開いている `Assets`)、`.unitypackage`、`.zip` から `shader-map.json` と `script-map.json` を作る。`--out` で出力先(既定はカレント)、`--shader-map` / `--script-map` で既存の表を重ねる。`--out data` で同梱の表を作り直せる |
+| `unity-asset map <INPUTS>...` | フォルダ(エディタで開いている `Assets`)、`.unitypackage`、`.zip`(`-` は標準入力の `.unitypackage`)から `shader-map.json` と `script-map.json` を作る。**同梱の表に重ねる**のが既定で、`--shader-map` / `--script-map` で代わりの土台を渡せる(同じ名前は新しく読んだ方が勝つ)。`--out` で出力先(既定はカレント) |
 | `unity-asset diff <A> <B>` | 2 つのアセットを文書ごとに比べる |
 
 グローバルなフラグは 2 つです。

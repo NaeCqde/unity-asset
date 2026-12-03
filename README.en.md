@@ -97,7 +97,7 @@ Subcommand names in `unity-asset` use no hyphens. Only commands that need a verb
 | `unity-asset get <FILE> --field <P>` | Value and kind of one field |
 | `unity-asset paths <FILE>` | Field paths of a text document (where it can be read and written) |
 | `unity-asset set <FILE> --field <P> --value <V>` | Replaces one field and writes the file back |
-| `unity-asset map <INPUTS>...` | Builds `shader-map.json` and `script-map.json` from a folder (a project's `Assets` as the editor sees it), a `.unitypackage` or a `.zip`. `--out` picks where they go (default: the working directory); `--shader-map` / `--script-map` layer an existing table over what was scanned. `--out data` regenerates the tables shipped here |
+| `unity-asset map <INPUTS>...` | Builds `shader-map.json` and `script-map.json` from a folder (a project's `Assets` as the editor sees it), a `.unitypackage` or a `.zip` (`-` is a `.unitypackage` on stdin). The tables shipped here are the base, and `--shader-map` / `--script-map` give another one; a name read later wins. `--out` picks where they go (default: the working directory) |
 | `unity-asset diff <A> <B>` | Compares two assets document by document |
 
 There are two global flags.

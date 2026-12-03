@@ -8,6 +8,9 @@ publish.workspace = true
 
 [features]
 default = []
+## Read `.zip` inputs in [`map`](crate::map). Pulls in `zip`; off, a `.zip` has to be unpacked
+## first.
+zip = ["dep:zip"]
 ## The restore itself. Off, the crate is only the shader and script tables ([`maps`]) and
 ## nothing heavy: no `unity-asset-io`, no `unity-asset-model`, no `unity-asset-textures`.
 export = [
@@ -23,6 +26,7 @@ export = [
 anyhow.workspace = true
 serde_json.workspace = true
 unity-asset-package = { path = "../unity-asset-package" }
+zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
 tokio = { workspace = true, features = ["fs"], optional = true }
 unity-asset-io = { path = "../unity-asset-io", optional = true }
 unity-asset-model = { path = "../unity-asset-model", optional = true }

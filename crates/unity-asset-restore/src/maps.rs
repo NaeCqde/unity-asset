@@ -75,6 +75,20 @@ impl RefMap {
         self.entries.extend(other.entries);
     }
 
+    /// Every entry, ordered by name.
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &AssetRef)> {
+        self.entries.iter()
+    }
+
+    /// Add an entry unless the name is taken; returns the entry it did not replace.
+    pub fn insert_if_absent(&mut self, name: &str, value: AssetRef) -> Option<AssetRef> {
+        if let Some(existing) = self.entries.get(name) {
+            return Some(existing.clone());
+        }
+        self.entries.insert(name.to_owned(), value);
+        None
+    }
+
     /// The shader table of this repository (`data/shader-map.json`): names measured from
     /// Unity and from the shader packages the bundles use.
     pub fn bundled_shaders() -> Result<RefMap> {

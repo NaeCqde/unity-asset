@@ -27,6 +27,7 @@ pub mod convert;
 pub mod cubemap;
 #[cfg(feature = "export")]
 pub mod link;
+pub mod map;
 pub mod maps;
 #[cfg(feature = "export")]
 pub mod names;
