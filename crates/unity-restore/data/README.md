@@ -4,7 +4,7 @@
 `{"<名前>": {"guid": "<32 桁>", "fileID": <int>}}`（キー名は実装どおり `fileID`、
 省略時はシェーダーが 4800000、スクリプトが 11500000）。
 
-`Linker::script` は次を順に引く（`crates/unity-extract/src/link.rs`）:
+`Linker::script` は次を順に引く（`crates/unity-restore/src/link.rs`）:
 
 ```
 <assembly>:<namespace>.<class>   <assembly 名 - ".dll">:<namespace>.<class>
@@ -128,7 +128,7 @@ GUID はパッケージの `<guid>/asset.meta` の `guid:` をそのまま使っ
   DLL の行を `.cs` の行で上書きしないよう、追加は `setdefault`（既存優先）で行った。
 - この 50 件は**検証バンドルの未解決スクリプトを狙って入れたものではない**。
   `SioPCFT-baseline.vrca` の未解決スクリプトは、この追加の前から 0 件。
-  買ったアセットを `vrchat recover` するときの取りこぼしを減らすための先回り。
+  買ったアセットを `vrchat restore` するときの取りこぼしを減らすための先回り。
 
 出典: 手元の `/Volumes/D/assets/booth`（60 個の `.unitypackage`、4.1GB）。
 `tar -xzf` で展開し、`<guid>/pathname` が `.cs` で終わるものについて
@@ -183,10 +183,10 @@ grep -rh 'm_Script: {fileID' base avatars | sort | uniq -c   # 出てくる (gui
 
 # `shader-map.json`
 
-`vrchat package --shader-map crates/unity-extract/data/shader-map.json` に渡す、シェーダ名 → `{guid, fileID}` の対応表。
+`vrchat package --shader-map crates/unity-restore/data/shader-map.json` に渡す、シェーダ名 → `{guid, fileID}` の対応表。
 
 `shader-map.json` は**トップレベルが「シェーダ名 → オブジェクト」だけ**の JSON。`RefMap::from_json`
-（`crates/unity-extract/src/maps.rs`）はトップレベルの全キーを名前として読むので、コメント用の
+（`crates/unity-restore/src/maps.rs`）はトップレベルの全キーを名前として読むので、コメント用の
 `_meta` 等を足すと読めなくなる。出典はこのファイルに書く。
 
 形式（読み取り側の綴りに合わせる）:

@@ -1,10 +1,12 @@
+#![cfg(feature = "export")]
+
 //! Key-skeleton comparison of exported documents against Unity 2022.3.22f1's own output
 //! (`tests/fixtures/refmesh.asset`, `refprefab.prefab`): same keys, same order, same nesting.
 //! Values are not compared. Sequences are compared through their first element (an empty
 //! one matches anything), flow mappings (`{fileID: ...}`) and scalars are leaves.
 
 use std::fs;
-use unity_extract::{export, Options};
+use unity_restore::{export, Options};
 use unity_io::Bundle;
 use unity_yaml::{Node, UnityDocument};
 

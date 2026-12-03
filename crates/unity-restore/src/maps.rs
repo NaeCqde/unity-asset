@@ -6,7 +6,11 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use unity_package::Guid;
 
-use crate::link::{SCRIPT_FILE_ID as ScriptFileId, SHADER_FILE_ID as ShaderFileId};
+/// Fixed file id of a `.shader` main object.
+pub const SHADER_FILE_ID: i64 = 4_800_000;
+
+/// Fixed file id of a `.cs` (MonoScript) main object.
+pub const SCRIPT_FILE_ID: i64 = 11_500_000;
 
 /// A reference target in another asset of the Unity project.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,14 +55,6 @@ impl RefMap {
         Ok(RefMap { entries })
     }
 
-    /// Read a JSON map file.
-    pub async fn from_file(path: &std::path::Path, default_file_id: i64) -> Result<RefMap> {
-        let text = tokio::fs::read_to_string(path)
-            .await
-            .with_context(|| format!("reading {}", path.display()))?;
-        RefMap::from_json(&text, default_file_id).with_context(|| path.display().to_string())
-    }
-
     /// The entry for `name`.
     pub fn get(&self, name: &str) -> Option<&AssetRef> {
         self.entries.get(name)
@@ -82,12 +78,12 @@ impl RefMap {
     /// The shader table shipped with this crate: names measured from Unity and from the
     /// shader packages the bundles use.
     pub fn bundled_shaders() -> Result<RefMap> {
-        RefMap::from_json(include_str!("../data/shader-map.json"), ShaderFileId)
+        RefMap::from_json(include_str!("../data/shader-map.json"), SHADER_FILE_ID)
     }
 
     /// The script table shipped with this crate: VRChat SDK classes measured in Unity.
     pub fn bundled_scripts() -> Result<RefMap> {
-        RefMap::from_json(include_str!("../data/script-map.json"), ScriptFileId)
+        RefMap::from_json(include_str!("../data/script-map.json"), SCRIPT_FILE_ID)
     }
 }
 

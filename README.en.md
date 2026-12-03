@@ -60,7 +60,7 @@ re-serialized with only the edited values replaced.
 | `unity-codec` | Helpers for DXBC shader bytecode and mesh buffers |
 | `unity-retarget` | Converting between 2019.4 and 2022.3, and checking the result |
 | `unity-rig` | resolves humanoid bone names and `m_TOS` to scene graph nodes |
-| `unity-extract` | exports a bundle as a `.unitypackage`: prefabs, materials, textures, clips, meshes, with GUID wiring |
+| `unity-restore` | exports a bundle as a `.unitypackage`: prefabs, materials, textures, clips, meshes, with GUID wiring |
 | `unity-cli` | the `unity` binary |
 
 `unity-io` stays a pure parser. It depends neither on the texture decoder nor on code that knows a
