@@ -242,8 +242,8 @@ avatar bundles; this writer reaches 153 -> 93 B with `lz4_flex`).
 | anything else | text asset when the file starts with `%YAML`, otherwise a bundle |
 
 Text assets were Unity's original input format and are now the primary one: the same
-`unity ls / peek / objects / tree / yaml / yaml parse / materials / anims / info / scene /
-usage` commands answer for a `.unity`, `.prefab`, `.asset`, `.mat`, `.anim`, `.controller`,
+`unity ls / peek / objects / tree / yaml / yaml parse / materials / anims / info / scene` commands
+answer for a `.unity`, `.prefab`, `.asset`, `.mat`, `.anim`, `.controller`,
 `.mask`, `.meta` or bundle node, with the same flags and the same JSON shapes (only names
 that a bundle resolves through a `PPtr` stay `null` in text, because a text asset refers to
 other *files*, not to objects inside the same file). Naming a `.prefab` is what `unity scene`
