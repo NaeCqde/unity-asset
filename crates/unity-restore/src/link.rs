@@ -11,11 +11,6 @@ use unity_model::classes::shader::Shader;
 use unity_model::{Object, Resolver};
 use unity_yaml::Node;
 
-/// Local file id of a script inside its `.cs` file.
-pub const SCRIPT_FILE_ID: i64 = 11_500_000;
-/// Local file id of a `Shader` inside its `.shader` file.
-pub const SHADER_FILE_ID: i64 = 4_800_000;
-
 type ScriptKey = (String, String, String);
 
 /// Rewrites pointers and records what could not be wired.

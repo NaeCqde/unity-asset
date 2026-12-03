@@ -499,22 +499,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "unity-extract"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "png",
- "serde_json",
- "tokio",
- "unity-io",
- "unity-model",
- "unity-package",
- "unity-textures",
- "unity-yaml",
- "unity-yaml-bridge",
-]
-
-[[package]]
 name = "unity-io"
 version = "0.1.0"
 dependencies = [
@@ -543,6 +527,22 @@ dependencies = [
  "anyhow",
  "flate2",
  "tokio",
+]
+
+[[package]]
+name = "unity-restore"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "png",
+ "serde_json",
+ "tokio",
+ "unity-io",
+ "unity-model",
+ "unity-package",
+ "unity-textures",
+ "unity-yaml",
+ "unity-yaml-bridge",
 ]
 
 [[package]]

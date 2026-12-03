@@ -1,7 +1,9 @@
+#![cfg(feature = "export")]
+
 //! End-to-end checks of the exporter on the sample bundles (skipped when they are missing).
 
 use std::collections::{BTreeMap, BTreeSet};
-use unity_extract::{export, Exported, Options};
+use unity_restore::{export, Exported, Options};
 use unity_io::Bundle;
 use unity_model::classes::texture::Texture2D;
 use unity_model::export::texture::decode_image;

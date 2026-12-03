@@ -1,43 +1,14 @@
-//! Export a UnityFS bundle as a `.unitypackage`.
-//!
-//! [`export`] plans the asset set ([`plan`]), then writes each asset:
-//!
-//! * one `.prefab` per root Transform: a document per GameObject and component, ids = the
-//!   bundle path ids, intra-prefab references bare `{fileID: n}`;
-//! * `.mat`, `.anim`, `.asset` (Mesh, Avatar, ScriptableObject), `.controller`, `.mask`:
-//!   one document with Unity's fixed main object id (`2100000`, `7400000`, `4300000`, ...);
-//! * `.png` per Texture2D (8-bit RGBA through `unity-textures`) with a `TextureImporter`;
-//! * `.ogg`/`.wav`/`.mp3`/`.aac` per AudioClip (the container its streamed data has, byte
-//!   for byte) with an `AudioImporter`; `.fsb` is written too but Unity cannot import it;
-//! * `.renderTexture` per RenderTexture, with a `NativeFormatImporter`;
-//! * `<name>_<face>.png` (six, `+X -X +Y -Y +Z -Z`) plus `<name>.json` per Cubemap: Unity
-//!   cannot import a Cubemap from images, so only the pixels and the face order survive;
-//! * `Assets/<bundle>` and `Assets/<bundle>/<Class>` folder assets.
-//!
-//! Every `PPtr` becomes `{fileID, guid, type}` towards the asset the target landed in
-//! ([`link`]); what cannot be wired is reported in the [`Report`], never dropped silently.
-//! Pathnames are `Assets/<bundle name>/<Class>/<name or path id>.<ext>`; GUIDs are
-//! `sha256(bundle name, class, path id)` shaped like v4 GUIDs; both are deterministic.
-
-pub mod audio;
-pub mod convert;
-pub mod cubemap;
-pub mod link;
-pub mod maps;
-pub mod names;
-pub mod plan;
-pub mod prefab;
-pub mod report;
-pub mod shape;
-pub mod texture;
+//! The restore itself: plan the asset set, then write each asset.
 
 use anyhow::{Context, Result};
-pub use maps::{AssetRef, RefMap};
-use plan::{Item, Kind, Plan};
-pub use report::Report;
 use unity_io::Bundle;
 use unity_model::Resolver;
 use unity_package::{AssetEntry, Meta, Package};
+
+use crate::maps::RefMap;
+use crate::plan::{Item, Kind, Plan};
+use crate::report::{self, Report};
+use crate::{convert, link, names};
 
 /// Settings of one export.
 #[derive(Clone, Debug, Default)]
