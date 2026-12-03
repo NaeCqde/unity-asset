@@ -1,6 +1,16 @@
-# `--script-map` 用データ
+# 対応表のデータ
 
-`script-map.json` は `unity_extract::RefMap` が読む表。形式は `maps.rs` の実装に合わせて
+このディレクトリはリポジトリ直下の `data/` で、`unity-restore` が `include_str!` で読み込む。
+
+- `script-map.json` — スクリプト型名 → `{guid, fileID}`(35 件、Unity 一般)
+- `shader-map.json` — シェーダ名 → `{guid, fileID}`(299 件、Unity 一般)
+
+**VRChat 固有の行はここに置かない。** VRChat SDK のスクリプト(37 件)と `VRChat/*` のシェーダ(17 件)は
+`vrchat-rs` の `data/` にあり、`vrchat-restore` がこの表に重ねる(同じ名前は後から重ねた方が勝つ)。
+`unity-cli` はこの 2 つのファイルだけを見るので、`.vrca` を `unity package` で戻すと VRChat の
+`m_Script` は未解決として報告される。
+
+`script-map.json` は `unity_restore::RefMap` が読む表。形式は `maps.rs` の実装に合わせて
 `{"<名前>": {"guid": "<32 桁>", "fileID": <int>}}`（キー名は実装どおり `fileID`、
 省略時はシェーダーが 4800000、スクリプトが 11500000）。
 
@@ -183,7 +193,7 @@ grep -rh 'm_Script: {fileID' base avatars | sort | uniq -c   # 出てくる (gui
 
 # `shader-map.json`
 
-`vrchat package --shader-map crates/unity-restore/data/shader-map.json` に渡す、シェーダ名 → `{guid, fileID}` の対応表。
+`unity package <BUNDLE>` と `vrchat package <BUNDLE>` が既定で読む、シェーダ名 → `{guid, fileID}` の対応表(リポジトリ直下 `data/shader-map.json`)。上書きしたいときは `--shader-map` で渡す。
 
 `shader-map.json` は**トップレベルが「シェーダ名 → オブジェクト」だけ**の JSON。`RefMap::from_json`
 （`crates/unity-restore/src/maps.rs`）はトップレベルの全キーを名前として読むので、コメント用の
@@ -246,6 +256,7 @@ grep -rh 'm_Script: {fileID' base avatars | sort | uniq -c   # 出てくる (gui
 | 279 件（VRChat モバイル系と Poiyomi 9.3 を入れる前） | 11 | Poiyomi 9.3 / VRChat モバイル / スプライト / NadeShadow / OpenLitRKS |
 | **311 件（2026-12-03 の追加後）** | **2** | `RedNightWorks/NadeShadow`, `SuperNekoya/OpenLitRKS`（公開 `.meta` が無い 2 件） |
 | **316 件（2026-12-05 の BOOTH 追加後）** | **0** | — （`vrchat package` の出力が `unresolved: 0 missing shaders, 0 unresolved scripts`） |
+| 299 件（ここから `VRChat/*` の 17 件を `vrchat-rs` へ移した後。`unity package` 単体） | 17 | すべて `VRChat/*`。`vrchat package` は `vrchat-restore` が VRChat の表を重ねるので 0 に戻る |
 
 ## 再現手順
 
