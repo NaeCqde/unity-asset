@@ -124,10 +124,12 @@ pub enum Cmd {
         /// Also write the project tree: `<dir>/Assets/...` with the `.meta` files.
         #[arg(long)]
         assets_dir: Option<PathBuf>,
-        /// Extra shader map (JSON: name → {guid, fileID}) over the shipped table.
+        /// Extra shader map (JSON: name → {guid, fileID}), merged into the shipped table
+        /// (a name both spell takes the GUID from this file).
         #[arg(long)]
         shader_map: Option<PathBuf>,
-        /// Extra script map (JSON: type name → {guid, fileID}) over the shipped table.
+        /// Extra script map (JSON: type name → {guid, fileID}), merged into the shipped
+        /// table (a name both spell takes the GUID from this file).
         #[arg(long)]
         script_map: Option<PathBuf>,
     },

@@ -100,10 +100,7 @@ mod tests {
             a.alloc("Assets/x/../../etc", "passwd", 1, "mat"),
             "Assets/x/_/_/etc/passwd.mat"
         );
-        assert_eq!(
-            a.alloc("Assets//x", "n", 1, "asset"),
-            "Assets/_/x/n.asset"
-        );
+        assert_eq!(a.alloc("Assets//x", "n", 1, "asset"), "Assets/_/x/n.asset");
     }
 
     #[test]
