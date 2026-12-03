@@ -40,17 +40,17 @@ Decisions taken with the user:
   values intact, and Unity's own rewrite of the imported scene is byte-identical to the
   crate's file (the prefab's rewrite differs in two lines only: Unity renames the root
   GameObject to the asset file name, as it does for its own prefabs).
-* No `unity prefab` command was added: `unity scene` already accepts a `.prefab` (the same
+* No `unity prefab` command was added: `unity-asset scene` already accepts a `.prefab` (the same
   hierarchy view a bundle gets), so a new verb would only duplicate it.
 
-Original sketch. Today every CLI command takes a bundle (`unity scene <bundle>`). After this change the input is
+Original sketch. Today every CLI command takes a bundle (`unity-asset scene <bundle>`). After this change the input is
 whichever the path points at:
 
 ```
-unity scene   Assets/World/MyWorld.unity
-unity scene   Assets/Avatar/Avatar.prefab      # a prefab is a hierarchy too
-unity yaml    Assets/Avatar/Avatar.mat --json
-unity scene   some/bundle.vrca          # still works
+unity-asset scene   Assets/World/MyWorld.unity
+unity-asset scene   Assets/Avatar/Avatar.prefab      # a prefab is a hierarchy too
+unity-asset yaml    Assets/Avatar/Avatar.mat --json
+unity-asset scene   some/bundle.vrca          # still works
 ```
 
 Extension → reader:
@@ -107,7 +107,7 @@ vrchat CLI.
 not VRChat's, so it came back: `vrchat-toolkit/crates/unity-export` (renamed `unity-extract`, then
 `unity-restore`) now lives here as `crates/unity-restore`, and `unity-rig` followed it. Its API sits
 behind the feature `export`, which `unity-cli` and the `vrchat` CLI enable; `unity-cli` gained
-`unity package`. `vrchat-toolkit` keeps `vrchat-api` and the `vrchat` CLI, and depends on this
+`unity-asset package`. `vrchat-toolkit` keeps `vrchat-api` and the `vrchat` CLI, and depends on this
 repository by git (`branch = "main"`, pinned in its `Cargo.lock`).
 
 ## Order of work
