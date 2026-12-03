@@ -317,13 +317,16 @@ impl Plan {
             return self.reject(o, why);
         };
         let name = o.name().unwrap_or_default();
+        // `class` comes from the bundle's type tree, so it is attacker-controlled: keep it
+        // out of the pathname except as a single sanitised segment.
+        let folder = format!("{base}/{}", crate::names::sanitize(&class));
         let item = Item {
             kind,
             class: class.clone(),
             class_id,
             ext,
             guid,
-            pathname: names.alloc(&format!("{base}/{class}"), &name, id, ext),
+            pathname: names.alloc(&folder, &name, id, ext),
             members: vec![(o.file_index, id)],
             note,
         };

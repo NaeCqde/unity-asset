@@ -40,9 +40,18 @@ pub struct PathAllocator {
 }
 
 impl PathAllocator {
-    /// Allocate `<dir>/<name>.<ext>`; `name` is sanitised, an empty one becomes `id`.
-    /// On a collision `_<id>` is appended, and then `_<id>_<n>` until the path is free.
+    /// Allocate `<dir>/<name>.<ext>`; every segment of `dir` and `name` is sanitised,
+    /// and an empty segment or name becomes `id`/`_`. On a collision `_<id>` is appended,
+    /// and then `_<id>_<n>` until the path is free.
     pub fn alloc(&mut self, dir: &str, name: &str, id: i64, ext: &str) -> String {
+        let dir: String = dir
+            .split('/')
+            .map(|segment| match sanitize(segment) {
+                s if s.is_empty() => "_".to_owned(),
+                s => s,
+            })
+            .collect::<Vec<_>>()
+            .join("/");
         let base = match sanitize(name) {
             s if s.is_empty() => id.to_string(),
             s => s,
@@ -82,6 +91,19 @@ mod tests {
         assert_eq!(a.alloc("Assets/x", "foo", 2, "mat"), "Assets/x/foo_2.mat");
         assert_eq!(a.alloc("Assets/x", "foo", 2, "mat"), "Assets/x/foo_2_1.mat");
         assert_eq!(a.alloc("Assets/x", "", -7, "png"), "Assets/x/-7.png");
+    }
+
+    #[test]
+    fn a_traversing_directory_cannot_escape_assets() {
+        let mut a = PathAllocator::default();
+        assert_eq!(
+            a.alloc("Assets/x/../../etc", "passwd", 1, "mat"),
+            "Assets/x/_/_/etc/passwd.mat"
+        );
+        assert_eq!(
+            a.alloc("Assets//x", "n", 1, "asset"),
+            "Assets/_/x/n.asset"
+        );
     }
 
     #[test]
