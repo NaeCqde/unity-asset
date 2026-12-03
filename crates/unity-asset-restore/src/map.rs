@@ -53,6 +53,8 @@ pub struct Built {
 pub struct Builder {
     shaders: RefMap,
     scripts: RefMap,
+    base_shaders: RefMap,
+    base_scripts: RefMap,
     inputs: Vec<Input>,
     without_meta: usize,
     unnamed: usize,
@@ -69,10 +71,10 @@ impl Builder {
     /// Start from tables that are already known; a row scanned later wins.
     pub fn with_base(mut self, shaders: Option<&RefMap>, scripts: Option<&RefMap>) -> Builder {
         if let Some(shaders) = shaders {
-            self.shaders.extend(shaders.clone());
+            self.base_shaders.extend(shaders.clone());
         }
         if let Some(scripts) = scripts {
-            self.scripts.extend(scripts.clone());
+            self.base_scripts.extend(scripts.clone());
         }
         self
     }
@@ -309,9 +311,19 @@ impl Builder {
 
     /// Finish: the tables and what was skipped.
     pub fn finish(self) -> Built {
+        // The base tables only fill the names the scan did not find: a row read from the
+        // input has to win, or `map` would keep the shipped GUID for a local shader.
+        let mut shaders = self.shaders;
+        for (name, row) in self.base_shaders.iter() {
+            shaders.insert_if_absent(name, row.clone());
+        }
+        let mut scripts = self.scripts;
+        for (name, row) in self.base_scripts.iter() {
+            scripts.insert_if_absent(name, row.clone());
+        }
         Built {
-            shaders: self.shaders,
-            scripts: self.scripts,
+            shaders,
+            scripts,
             inputs: self.inputs,
             without_meta: self.without_meta,
             unnamed: self.unnamed,
@@ -502,6 +514,47 @@ mod tests {
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         );
         assert_eq!(built.conflicts, 1);
+    }
+
+    #[test]
+    fn a_scanned_row_wins_over_the_base() {
+        let mut base = RefMap::default();
+        base.insert_if_absent(
+            "N.C",
+            AssetRef {
+                guid: Guid::parse("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap(),
+                file_id: SCRIPT_FILE_ID,
+            },
+        );
+        base.insert_if_absent(
+            "Base.Only",
+            AssetRef {
+                guid: Guid::parse("cccccccccccccccccccccccccccccccc").unwrap(),
+                file_id: SCRIPT_FILE_ID,
+            },
+        );
+        let mut builder = Builder::new().with_base(None, Some(&base));
+        let mut input = Input {
+            path: "test".into(),
+            kind: "folder",
+            shaders: 0,
+            scripts: 0,
+        };
+        builder.take_asset(
+            "A.cs",
+            b"namespace N { class C {} }",
+            Some("guid: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"),
+            &mut input,
+        );
+        let built = builder.finish();
+        assert_eq!(
+            built.scripts.get("N.C").unwrap().guid.as_str(),
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        );
+        assert_eq!(
+            built.scripts.get("Base.Only").unwrap().guid.as_str(),
+            "cccccccccccccccccccccccccccccccc"
+        );
     }
 
     #[test]
