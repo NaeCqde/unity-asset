@@ -43,20 +43,8 @@
     "guid": "cd74a19da486a684fa666c681b6c2d4b",
     "fileID": 11500000
   },
-  "TexColAdjuster.ColorTransformConfig": {
-    "guid": "a1b2c3d4e5f6789012345678901234ab",
-    "fileID": 11500000
-  },
-  "TexColAdjuster.DifferenceBasedProcessor": {
-    "guid": "b2c3d4e5f6789012345678901234abcd",
-    "fileID": 11500000
-  },
   "TexColAdjuster.EditorInputDialog": {
     "guid": "2192b2a3fab50d44d9ff8a0be7111739",
-    "fileID": 11500000
-  },
-  "TexColAdjuster.HighPrecisionProcessor": {
-    "guid": "e5f6789012345678901234abcdef0123",
     "fileID": 11500000
   },
   "TexColAdjuster.LiltoonPreset": {
@@ -73,14 +61,6 @@
   },
   "TexColAdjuster.LocalizationManager": {
     "guid": "46ad64bdb72084c46973ef63f6cb31f8",
-    "fileID": 11500000
-  },
-  "TexColAdjuster.MeshUVAnalyzer": {
-    "guid": "d4e5f6789012345678901234abcdef01",
-    "fileID": 11500000
-  },
-  "TexColAdjuster.PerformanceOptimizedProcessor": {
-    "guid": "c3d4e5f6789012345678901234abcdef",
     "fileID": 11500000
   },
   "TexColAdjuster.TexColAdjusterWindow": {
