@@ -69,7 +69,9 @@ fn bytes_of(v: &Val, path: &[&str]) -> Result<Vec<u8>> {
 
 fn count(r: &mut Reader<'_>) -> Result<usize> {
     let n = r.i32()?;
-    if n < 0 {
+    // Reject negative counts and counts larger than the whole body: a body is untrusted and
+    // a count only scales allocations and loop lengths, so it must never exceed the input.
+    if n < 0 || n as usize > r.len() {
         bail!("implausible count {n}");
     }
     Ok(n as usize)
@@ -137,7 +139,8 @@ impl Mesh {
         let mut r = Reader::new(body);
         let name = astr(&mut r)?;
         let nsub = count(&mut r)?;
-        let mut submeshes = Vec::with_capacity(nsub);
+        // A submesh takes at least 48 bytes, so the body bounds the useful capacity too.
+        let mut submeshes = Vec::with_capacity(nsub.min(r.remaining() / 48));
         for _ in 0..nsub {
             let first_byte = r.u32()?;
             let index_count = r.u32()?;
@@ -174,7 +177,8 @@ impl Mesh {
         r.align(4);
         let vertex_count = r.u32()? as usize;
         let nch = count(&mut r)?;
-        let mut channels = Vec::with_capacity(nch);
+        // A channel takes 4 bytes, so the body bounds the useful capacity too.
+        let mut channels = Vec::with_capacity(nch.min(r.remaining() / 4));
         for _ in 0..nch {
             let b = r.take(4)?;
             channels.push(Channel {
@@ -289,4 +293,40 @@ fn set_bytes(v: &mut Val, path: &[&str], data: &[u8]) -> Result<()> {
         _ => bail!("Mesh field {} is not a byte buffer", path.join(".")),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The shortest body `from_bytes` accepts: an empty name and every list empty.
+    fn empty_body() -> Vec<u8> {
+        vec![0u8; 68]
+    }
+
+    #[test]
+    fn reads_an_empty_mesh() {
+        let m = Mesh::from_bytes(0, 1, &empty_body()).expect("empty mesh");
+        assert_eq!(m.name, "");
+        assert_eq!(m.vertex_count, 0);
+        assert_eq!(m.index_format, 0);
+        assert!(m.submeshes.is_empty());
+        assert!(m.channels.is_empty());
+        assert!(m.data.is_empty());
+        assert!(m.index_buffer.is_empty());
+    }
+
+    #[test]
+    fn rejects_a_runaway_submesh_count() {
+        let mut body = vec![0u8; 4]; // empty name
+        body.extend_from_slice(&0x7fff_ffffi32.to_le_bytes());
+        assert!(Mesh::from_bytes(0, 1, &body).is_err());
+    }
+
+    #[test]
+    fn rejects_a_runaway_channel_count() {
+        let mut body = empty_body();
+        body[60..64].copy_from_slice(&0x7fff_ffffi32.to_le_bytes());
+        assert!(Mesh::from_bytes(0, 1, &body).is_err());
+    }
 }
