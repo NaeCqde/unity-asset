@@ -80,11 +80,13 @@ pub(crate) struct Source {
     pub blocks: Vec<Range<usize>>,
 }
 
-/// An opened UnityFS bundle with every SerializedFile parsed.
+/// An opened UnityFS bundle.
 ///
 /// [`Bundle::header`], [`Bundle::blocks`], [`Bundle::nodes`] and [`Bundle::node_bytes`]
 /// describe the container as it was read; edits (see `Bundle::edit`) change the
 /// SerializedFiles returned by [`Bundle::files`] and show up in [`Bundle::to_bytes`].
+/// A bundle opened with [`Bundle::from_vec_unparsed`] has no parsed files, and its
+/// SerializedFile nodes are written back as the bytes they were read from.
 pub struct Bundle {
     pub(crate) header: BundleHeader,
     pub(crate) blocks: Vec<BlockInfo>,
@@ -92,6 +94,8 @@ pub struct Bundle {
     pub(crate) data: Arc<Vec<u8>>,
     pub(crate) files: Vec<SerializedFile>,
     pub(crate) source: Source,
+    /// Whether the SerializedFiles were parsed (and should be re-serialized on write).
+    pub(crate) parsed: bool,
 }
 
 impl Bundle {
@@ -113,7 +117,8 @@ impl Bundle {
     ///
     /// The container — the header, the block table, the nodes and the bytes they point at — is all some
     /// callers need, and a SerializedFile this crate cannot read (a newer version, a file a test built, a
-    /// truncated one) would otherwise keep the whole bundle from opening.
+    /// truncated one) would otherwise keep the whole bundle from opening. [`Bundle::to_bytes`] writes the
+    /// SerializedFile nodes back from their original bytes.
     pub fn from_bytes_unparsed(raw: &[u8]) -> Result<Bundle> {
         Bundle::from_vec_unparsed(raw.to_vec())
     }
@@ -153,6 +158,7 @@ impl Bundle {
             data,
             files,
             source,
+            parsed: read_files,
         })
     }
 
