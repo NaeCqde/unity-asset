@@ -331,6 +331,12 @@ pub struct BundleWriteArgs {
     /// Block compression: none, lz4 or lzma.
     #[arg(long, default_value = "lz4")]
     pub compression: String,
+    /// LZMA preset, 0 (fastest, largest) to 9 (slowest, smallest).
+    #[arg(long)]
+    pub preset: Option<u32>,
+    /// Uncompressed bytes per storage block; 0 stores the whole stream as one block.
+    #[arg(long, value_name = "BYTES")]
+    pub block_size: Option<usize>,
 }
 
 /// The arguments of `unity-asset bundle roundtrip`.

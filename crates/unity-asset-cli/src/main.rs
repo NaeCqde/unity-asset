@@ -236,7 +236,7 @@ async fn run(cmd: Cmd, json: bool) -> Result<ExitCode> {
 
 /// Repack a bundle (`unity-asset bundle write`).
 async fn run_bundle_write(args: &cli::BundleWriteArgs, json: bool) -> Result<()> {
-    cmd::bundle_write::run(&args.input, &args.output, &args.compression, json).await
+    cmd::bundle_write::run(args, json).await
 }
 
 /// The subcommand name the error object carries: the space-separated form the user typed
