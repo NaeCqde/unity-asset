@@ -18,7 +18,7 @@ pub const PROPS_LEN: usize = 5;
 /// fixture bundles (47381 B against Unity's 46168 B for `lzma/2022.bundle`), for ~75 ms per
 /// 372 KiB of stream. Preset `2` is 11% larger but ~12x faster (measured against VRChat's
 /// uploader), which a caller wanting that trade-off sets through [`LzmaSettings::new`].
-pub const DEFAULT_PRESET: u32 = 6;
+pub const DEFAULT_PRESET: u32 = 3;
 
 /// The dictionary size used when the source bundle cannot tell better. Unity's own encoder
 /// writes `0x80000` (512 KiB) for the avatar bundles measured here; the default used here is

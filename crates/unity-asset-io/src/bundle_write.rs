@@ -63,7 +63,7 @@ impl Default for WriteOptions {
     fn default() -> Self {
         WriteOptions {
             compression: Compression::Lz4,
-            block_size: DEFAULT_BLOCK_SIZE,
+            block_size: 0,
             preserve_node_order: true,
             reuse_blocks: true,
             info_flag_bits: None,
