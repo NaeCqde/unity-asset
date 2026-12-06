@@ -24,8 +24,14 @@ impl Bundle {
             return Ok(0);
         }
         let files = self.files().len();
+        // `m_FileID` is not a bundle file index: 0 means "the file this object lives in" and
+        // `n > 0` names `externals[n - 1]` of that file. Resolve every file's external list
+        // once, before any object is rewritten.
+        let externals: Vec<Vec<Option<usize>>> = (0..files)
+            .map(|file| external_files(self, file))
+            .collect();
         let mut replaced = Vec::new();
-        for file in 0..files {
+        for (file, externals) in externals.iter().enumerate() {
             let Some(serialized) = self.files().get(file) else {
                 continue;
             };
@@ -37,7 +43,7 @@ impl Bundle {
                     Err(_) => continue,
                 };
                 let mut value = value;
-                if null_references(&mut value, targets) {
+                if null_references(&mut value, file, externals, targets) {
                     replaced.push((file, path_id, value));
                 }
             }
@@ -55,11 +61,38 @@ impl Bundle {
     }
 }
 
+/// Where `m_FileID` points, per file: the bundle index of each external, when it is in the
+/// bundle.
+fn external_files(bundle: &Bundle, file: usize) -> Vec<Option<usize>> {
+    let Some(serialized) = bundle.files().get(file) else {
+        return Vec::new();
+    };
+    serialized
+        .externals()
+        .iter()
+        .map(|external| {
+            bundle
+                .files()
+                .iter()
+                .position(|candidate| external.path.ends_with(candidate.node_name()))
+        })
+        .collect()
+}
+
 /// Null every `PPtr` inside `value` that names one of `targets`. Returns whether it changed one.
-fn null_references(value: &mut Val, targets: &[Target]) -> bool {
+fn null_references(
+    value: &mut Val,
+    from_file: usize,
+    externals: &[Option<usize>],
+    targets: &[Target],
+) -> bool {
     match value {
         Val::Obj(fields) => {
-            let is_target = reference_of(fields).is_some_and(|r| targets.contains(&r));
+            let is_target = reference_of(fields)
+                .and_then(|(file_id, path_id)| {
+                    resolve_reference(from_file, externals, file_id, path_id)
+                })
+                .is_some_and(|r| targets.contains(&r));
             if is_target {
                 for (name, field) in fields.iter_mut() {
                     match name.as_str() {
@@ -72,14 +105,14 @@ fn null_references(value: &mut Val, targets: &[Target]) -> bool {
             }
             let mut changed = false;
             for (_, field) in fields.iter_mut() {
-                changed |= null_references(field, targets);
+                changed |= null_references(field, from_file, externals, targets);
             }
             changed
         }
         Val::Arr(items) => {
             let mut changed = false;
             for item in items.iter_mut() {
-                changed |= null_references(item, targets);
+                changed |= null_references(item, from_file, externals, targets);
             }
             changed
         }
@@ -87,8 +120,8 @@ fn null_references(value: &mut Val, targets: &[Target]) -> bool {
     }
 }
 
-/// The `(file, path_id)` of a `PPtr`, when `fields` is one.
-fn reference_of(fields: &[(String, Val)]) -> Option<(usize, i64)> {
+/// The raw `(m_FileID, m_PathID)` of a `PPtr`, when `fields` is one.
+fn reference_of(fields: &[(String, Val)]) -> Option<(i64, i64)> {
     let mut file = None;
     let mut path_id = None;
     for (name, value) in fields {
@@ -98,8 +131,25 @@ fn reference_of(fields: &[(String, Val)]) -> Option<(usize, i64)> {
             _ => {}
         }
     }
-    let (file, path_id) = (file?, path_id?);
-    let file = usize::try_from(file).ok()?;
+    Some((file?, path_id?))
+}
+
+/// Follow a `PPtr` as seen from `from_file` to the bundle object it names.
+///
+/// `m_FileID == 0` is the object's own file; `n > 0` is `externals[n - 1]`. A pointer into a
+/// file that is not in the bundle is not a reference to anything this bundle can delete.
+fn resolve_reference(
+    from_file: usize,
+    externals: &[Option<usize>],
+    file_id: i64,
+    path_id: i64,
+) -> Option<Target> {
+    let file = if file_id == 0 {
+        from_file
+    } else {
+        let index = usize::try_from(file_id.checked_sub(1)?).ok()?;
+        externals.get(index).copied().flatten()?
+    };
     Some((file, path_id))
 }
 
@@ -149,8 +199,8 @@ mod tests {
 
     #[test]
     fn a_reference_to_a_deleted_object_becomes_null() {
-        let mut value = Val::Obj(vec![("m_Script".to_string(), pptr(1, 42))]);
-        let changed = null_references(&mut value, &[(1, 42)]);
+        let mut value = Val::Obj(vec![("m_Script".to_string(), pptr(0, 42))]);
+        let changed = null_references(&mut value, 1, &[], &[(1, 42)]);
 
         assert!(changed);
         let reference = field(&value, "m_Script").expect("m_Script");
@@ -160,20 +210,47 @@ mod tests {
 
     #[test]
     fn a_reference_to_another_object_is_left_alone() {
-        let mut value = Val::Obj(vec![("m_Script".to_string(), pptr(1, 7))]);
-        let changed = null_references(&mut value, &[(1, 42)]);
+        let mut value = Val::Obj(vec![("m_Script".to_string(), pptr(0, 7))]);
+        let changed = null_references(&mut value, 1, &[], &[(1, 42)]);
 
         assert!(!changed);
         let reference = field(&value, "m_Script").expect("m_Script");
-        assert_eq!(field(reference, "m_FileID"), Some(&Val::Int(1)));
+        assert_eq!(field(reference, "m_FileID"), Some(&Val::Int(0)));
         assert_eq!(field(reference, "m_PathID"), Some(&Val::Int(7)));
+    }
+
+    /// `m_FileID = 0` names the file the object is in, not bundle file 0.
+    #[test]
+    fn an_in_file_reference_is_resolved_from_the_owning_file() {
+        let mut value = Val::Obj(vec![("m_Script".to_string(), pptr(0, 42))]);
+
+        assert!(!null_references(&mut value, 0, &[Some(1)], &[(1, 42)]));
+        assert!(null_references(&mut value, 1, &[], &[(1, 42)]));
+    }
+
+    /// `m_FileID = n` names `externals[n - 1]`; the bundle index that external resolves to is
+    /// what the target list contains.
+    #[test]
+    fn an_external_reference_is_resolved_through_the_externals_list() {
+        let mut value = Val::Obj(vec![("m_Script".to_string(), pptr(1, 42))]);
+        let externals = [Some(2)];
+
+        assert!(!null_references(&mut value, 0, &externals, &[(1, 42)]));
+        assert!(null_references(&mut value, 0, &externals, &[(2, 42)]));
+    }
+
+    #[test]
+    fn a_reference_into_a_file_outside_the_bundle_is_left_alone() {
+        let mut value = Val::Obj(vec![("m_Script".to_string(), pptr(2, 42))]);
+
+        assert!(!null_references(&mut value, 0, &[Some(0)], &[(0, 42)]));
     }
 
     /// The same path id in another file is a different object.
     #[test]
     fn the_file_index_is_part_of_the_name() {
         let mut value = Val::Obj(vec![("m_Script".to_string(), pptr(0, 42))]);
-        let changed = null_references(&mut value, &[(1, 42)]);
+        let changed = null_references(&mut value, 0, &[Some(1)], &[(1, 42)]);
 
         assert!(!changed);
         let reference = field(&value, "m_Script").expect("m_Script");
@@ -186,10 +263,10 @@ mod tests {
             ("m_Name".to_string(), Val::Str("x".to_string())),
             (
                 "m_Children".to_string(),
-                Val::Arr(vec![pptr(2, 5), pptr(2, 9)]),
+                Val::Arr(vec![pptr(0, 5), pptr(0, 9)]),
             ),
         ]);
-        let changed = null_references(&mut value, &[(2, 9)]);
+        let changed = null_references(&mut value, 2, &[], &[(2, 9)]);
 
         assert!(changed);
         let Val::Arr(items) = field(&value, "m_Children").expect("m_Children") else {
@@ -204,11 +281,11 @@ mod tests {
         let mut value = Val::Obj(vec![(
             "m_Script".to_string(),
             Val::Obj(vec![
-                ("m_FileID".to_string(), Val::UInt(3)),
+                ("m_FileID".to_string(), Val::UInt(0)),
                 ("m_PathID".to_string(), Val::UInt(11)),
             ]),
         )]);
-        let changed = null_references(&mut value, &[(3, 11)]);
+        let changed = null_references(&mut value, 3, &[], &[(3, 11)]);
 
         assert!(changed);
     }
@@ -222,6 +299,8 @@ mod tests {
             ("m_FileID".to_string(), Val::Int(-1)),
             ("m_PathID".to_string(), Val::Int(4)),
         ];
-        assert_eq!(reference_of(&fields), None);
+        assert_eq!(reference_of(&fields), Some((-1, 4)));
+        assert_eq!(resolve_reference(0, &[Some(1)], -1, 4), None);
+        assert_eq!(resolve_reference(0, &[], 1, 4), None);
     }
 }

@@ -97,6 +97,9 @@ pub struct SerializedFile {
     range: Range<usize>,
     /// `(byte_start, byte_size)` of every object as parsed, parallel to `objects`.
     extents: Vec<(u64, u32)>,
+    /// `(byte_start, byte_size)` of objects dropped by [`Self::remove`], so the writer can
+    /// leave their bytes out of the data section.
+    removed_extents: Vec<(u64, u32)>,
     /// Replacement bodies set through [`ObjectMut`], keyed by path id.
     replaced: HashMap<i64, Vec<u8>>,
 }
@@ -213,6 +216,7 @@ impl SerializedFile {
         for (object, extent) in objects.into_iter().zip(extents) {
             if path_ids.contains(&object.path_id) {
                 self.replaced.remove(&object.path_id);
+                self.removed_extents.push(extent);
                 removed += 1;
             } else {
                 kept_objects.push(object);
