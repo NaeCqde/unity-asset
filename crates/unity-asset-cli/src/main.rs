@@ -119,6 +119,7 @@ async fn run(cmd: Cmd, json: bool) -> Result<ExitCode> {
         }
         Cmd::Bundle { cmd } => match cmd {
             cli::BundleCmd::Write(args) => run_bundle_write(&args, json).await?,
+            cli::BundleCmd::Delete(args) => cmd::bundle_delete::run(&args, json).await?,
             cli::BundleCmd::Roundtrip(args) => {
                 cmd::bundle_write::roundtrip(&args.input, &args.compression, json).await?
             }
@@ -254,6 +255,7 @@ fn command_name(cmd: &Cmd) -> String {
         Cmd::Map { .. } => "map".to_owned(),
         Cmd::Bundle { cmd } => match cmd {
             cli::BundleCmd::Write(_) => "bundle write".to_owned(),
+            cli::BundleCmd::Delete(_) => "bundle delete".to_owned(),
             cli::BundleCmd::Roundtrip(_) => "bundle roundtrip".to_owned(),
         },
         Cmd::Retarget { action, .. } => match action {

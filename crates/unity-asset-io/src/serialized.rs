@@ -199,6 +199,31 @@ impl SerializedFile {
         self.original_bytes(obj)
     }
 
+    /// Drop objects from this file: their bodies are not written again, and the metadata
+    /// (the object table) is rebuilt without them.
+    ///
+    /// References to them are left alone: a caller that wants a consistent file nulls those
+    /// first (see [`Bundle::delete_objects`]). Returns how many entries went.
+    pub fn remove(&mut self, path_ids: &[i64]) -> usize {
+        let objects = std::mem::take(&mut self.objects);
+        let extents = std::mem::take(&mut self.extents);
+        let mut removed = 0;
+        let mut kept_objects = Vec::with_capacity(objects.len());
+        let mut kept_extents = Vec::with_capacity(extents.len());
+        for (object, extent) in objects.into_iter().zip(extents) {
+            if path_ids.contains(&object.path_id) {
+                self.replaced.remove(&object.path_id);
+                removed += 1;
+            } else {
+                kept_objects.push(object);
+                kept_extents.push(extent);
+            }
+        }
+        self.objects = kept_objects;
+        self.extents = kept_extents;
+        removed
+    }
+
     /// The object's bytes as stored in the parsed file, ignoring [`ObjectMut`] replacements.
     fn original_bytes(&self, obj: &ObjectEntry) -> Option<&[u8]> {
         let start = self.data_offset.checked_add(obj.byte_start)?;

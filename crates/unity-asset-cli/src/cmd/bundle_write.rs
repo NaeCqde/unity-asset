@@ -21,7 +21,7 @@ pub fn parse_compression(name: &str) -> Result<Compression> {
     }
 }
 
-fn compression_name(c: Compression) -> &'static str {
+pub fn compression_name(c: Compression) -> &'static str {
     match c {
         Compression::None => "none",
         Compression::Lz4 => "lz4",
