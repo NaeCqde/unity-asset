@@ -55,7 +55,9 @@ impl Menu {
         c.skip(12)?; // Parameters: PPtr<$VRCExpressionParameters>
         let count_at = c.pos();
         let count = c.count()?;
-        let mut controls = Vec::with_capacity(count);
+        // `count` is only bounded by the body length, so do not trust it for the capacity: the
+        // controls push as they parse, and a lying count fails on the first missing field.
+        let mut controls = Vec::new();
         for _ in 0..count {
             let start = c.pos();
             let name = c.astr()?;

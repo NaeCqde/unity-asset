@@ -208,6 +208,19 @@ impl Class for Shader {
 /// A nested shader program table: one row per entry, one value per pass/stage inside it.
 type Table = Vec<Vec<u32>>;
 
+/// The most bytes one segment may claim to decompress to, and the most all segments of a body
+/// may claim together. The tables are attacker-controlled, so a small body must not be able to
+/// ask for an unbounded allocation.
+const MAX_PROGRAM_BYTES: usize = 256 << 20;
+
+/// LZ4 cannot expand a block by more than about 256×: every input byte can add at most 255 bytes
+/// to a match length. A larger `decompressedLengths` entry is not a real block.
+const LZ4_MAX_RATIO: usize = 256;
+
+/// How far the fallback scan looks for the program tables. The known layouts put them right
+/// after `m_Name`, so this only bounds the work a malformed body can cause.
+const MAX_TABLE_SCAN: usize = 64 << 10;
+
 /// Where the program tables of a Shader body sit.
 struct Tables {
     offsets: Table,
@@ -265,21 +278,37 @@ fn tables_at(body: &[u8], at: usize) -> Option<Tables> {
     if len == 0 || blob_start.checked_add(len)? > body.len() {
         return None;
     }
-    // Every entry must point inside the bytecode; together they tile it exactly.
-    let mut end = 0usize;
+    // Every entry must point inside the bytecode; together they tile it exactly. Overlapping
+    // or repeated ranges would make the same bytes decompress many times, so they are not a
+    // table a writer produced.
+    let mut ranges = Vec::new();
+    let mut total = 0usize;
     for (o, c) in offsets.iter().zip(&compressed) {
         if o.len() != c.len() {
             return None;
         }
         for (&off, &cl) in o.iter().zip(c) {
-            let stop = off as usize + cl as usize;
+            let start = off as usize;
+            let stop = start.checked_add(cl as usize)?;
             if cl == 0 || stop > len {
                 return None;
             }
-            end = end.max(stop);
+            total = total.checked_add(cl as usize)?;
+            ranges.push((start, stop));
         }
     }
-    if end != len {
+    if total != len {
+        return None;
+    }
+    ranges.sort_unstable();
+    let mut cursor = 0usize;
+    for (start, stop) in ranges {
+        if start != cursor {
+            return None;
+        }
+        cursor = stop;
+    }
+    if cursor != len {
         return None;
     }
     Some(Tables {
@@ -303,8 +332,10 @@ fn find_tables(body: &[u8]) -> Option<Tables> {
             return Some(t);
         }
     }
-    // Fall back to a scan when the body layout differs from the known one.
-    (0..body.len().saturating_sub(16)).find_map(|at| tables_at(body, at))
+    // Fall back to a scan when the body layout differs from the known one. A body can be
+    // attacker-sized, so the scan is bounded rather than quadratic in its length.
+    let scan = body.len().min(MAX_TABLE_SCAN).saturating_sub(16);
+    (0..scan).find_map(|at| tables_at(body, at))
 }
 
 impl Tables {
@@ -317,6 +348,7 @@ impl Tables {
     fn segments(&self, body: &[u8]) -> Result<Vec<(usize, Vec<u8>)>> {
         let blob = self.blob(body);
         let mut out = Vec::new();
+        let mut total = 0usize;
         for (row, offs) in self.offsets.iter().enumerate() {
             for (stage, &off) in offs.iter().enumerate() {
                 let cl = *self
@@ -331,6 +363,22 @@ impl Tables {
                     .and_then(|v| v.get(stage))
                     .ok_or_else(|| anyhow!("missing decompressedLengths[{row}][{stage}]"))?
                     as usize;
+                // The lengths come from the file. Reject a block that could not be LZ4 at
+                // all and one that would allocate more than a program can reasonably hold,
+                // before `decompress` reserves the buffer.
+                if dl > MAX_PROGRAM_BYTES || dl > cl.saturating_mul(LZ4_MAX_RATIO) {
+                    return Err(anyhow!(
+                        "segment {row}/{stage}: implausible decompressed length {dl} for {cl} compressed bytes"
+                    ));
+                }
+                total = total
+                    .checked_add(dl)
+                    .filter(|&t| t <= MAX_PROGRAM_BYTES)
+                    .ok_or_else(|| {
+                        anyhow!(
+                            "Shader bytecode decompresses to more than {MAX_PROGRAM_BYTES} bytes"
+                        )
+                    })?;
                 let off = off as usize;
                 let stop = off
                     .checked_add(cl)
@@ -476,6 +524,37 @@ mod tests {
     fn a_body_without_tables_is_an_error() {
         assert!(Shader::programs_from_bytes(b"not a shader").is_err());
         assert!(Shader::programs_from_bytes(&[]).is_err());
+    }
+
+    /// A body whose tables list the same byte range twice: every byte would decompress twice.
+    #[test]
+    fn overlapping_program_tables_are_rejected() {
+        let mut b = Vec::new();
+        astr("S", &mut b);
+        b.extend_from_slice(&nested(&[&[0u32], &[0u32]]));
+        b.extend_from_slice(&nested(&[&[8u32], &[8u32]]));
+        b.extend_from_slice(&nested(&[&[8u32], &[8u32]]));
+        b.extend_from_slice(&16u32.to_le_bytes());
+        b.extend_from_slice(&[0u8; 16]);
+        assert!(tables_at(&b, 8).is_none(), "{b:?}");
+        assert!(Shader::programs_from_bytes(&b).is_err());
+    }
+
+    /// A segment that claims to decompress to far more than an LZ4 block could: the length is
+    /// rejected before a buffer for it is allocated.
+    #[test]
+    fn an_implausible_decompressed_length_is_rejected() {
+        let mut b = Vec::new();
+        astr("S", &mut b);
+        b.extend_from_slice(&nested(&[&[0u32]]));
+        b.extend_from_slice(&nested(&[&[4u32]]));
+        b.extend_from_slice(&nested(&[&[1025u32]])); // > 4 bytes × LZ4_MAX_RATIO
+        b.extend_from_slice(&4u32.to_le_bytes());
+        b.extend_from_slice(&[0u8; 4]);
+        let tables = find_tables(&b).expect("program tables");
+        let error = tables.segments(&b).expect_err("the length is not LZ4");
+        assert!(error.to_string().contains("implausible"), "{error}");
+        assert!(Shader::programs_from_bytes(&b).is_err());
     }
 
     /// The same Shader as [`body`], as the type-tree reader would decode it.

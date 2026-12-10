@@ -529,9 +529,38 @@ impl Mesh {
             .ok_or_else(|| anyhow!("inconsistent vertex channels"))?;
         let new = streams_for(&channels, self.vertex_count)
             .ok_or_else(|| anyhow!("inconsistent vertex channels after the change"))?;
+        // `vertex_count` comes from the body. Make sure the streams it describes actually fit
+        // the vertex buffer before sizing the new one: otherwise a tiny body could claim
+        // billions of vertices and make the allocation below enormous.
+        let old_len = old
+            .last()
+            .map(|&(base, stride)| {
+                stride
+                    .checked_mul(self.vertex_count)
+                    .and_then(|n| base.checked_add(n))
+                    .ok_or(())
+            })
+            .transpose()
+            .map_err(|_| anyhow!("the vertex layout overflows"))?
+            .unwrap_or(0);
+        if old_len > self.data.len() {
+            bail!(
+                "{} vertices need {} bytes but the mesh holds {}",
+                self.vertex_count,
+                old_len,
+                self.data.len()
+            );
+        }
         let new_len = new
             .last()
-            .map(|(base, stride)| base + stride * self.vertex_count)
+            .map(|&(base, stride)| {
+                stride
+                    .checked_mul(self.vertex_count)
+                    .and_then(|n| base.checked_add(n))
+                    .ok_or(())
+            })
+            .transpose()
+            .map_err(|_| anyhow!("the vertex layout overflows"))?
             .unwrap_or(0);
         let mut buffer = vec![0u8; new_len];
         for (index, (old_base, old_stride)) in old.iter().enumerate() {
@@ -1016,6 +1045,33 @@ mod tests {
         mesh.drop_channels([4, 5]).expect("drop");
         assert_eq!(mesh.channels, channels, "the channel list came back");
         assert_eq!(mesh.data, data, "the vertex buffer is back bit for bit");
+    }
+
+    /// A body with a huge `m_VertexCount` and a tiny buffer must not make `relayout` allocate
+    /// a buffer for those vertices.
+    #[test]
+    fn a_vertex_count_beyond_the_buffer_is_rejected() {
+        let mut mesh = Mesh::from_bytes(
+            0,
+            1,
+            &body_of(
+                &[submesh()],
+                &four_channels(),
+                4_000_000_000,
+                &sample_data(1),
+            ),
+        )
+        .expect("mesh");
+        let float2 = Channel {
+            stream: 0,
+            offset: 0,
+            format: 0,
+            dimension: 2,
+        };
+        let error = mesh
+            .add_channel(4, float2, 0)
+            .expect_err("no room for the vertices");
+        assert!(error.to_string().contains("need"), "{error}");
     }
 
     #[test]
